@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -103,23 +102,23 @@ private val night = twilight.run {
     )
 }
 
+// Static instances: some OEM font stacks (HyperOS) ignore variable-font axes and drew Nunito at its 200 default.
 private val inter = FontFamily(
-    Font(R.font.inter, weight = FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-    Font(R.font.inter, weight = FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.inter, weight = FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
 )
 
 internal val wordmark = TextStyle(
-    fontFamily = FontFamily(Font(R.font.nunito, weight = FontWeight.Black,
-        variationSettings = FontVariation.Settings(FontVariation.weight(900)))),
+    fontFamily = FontFamily(Font(R.font.nunito_black, FontWeight.Black)),
     fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp,
 )
 
 // Rounded Nunito carries the museum's voice in headings; Inter keeps captions and controls crisp.
 private val rounded = FontFamily(
-    Font(R.font.nunito, weight = FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-    Font(R.font.nunito, weight = FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
-    Font(R.font.nunito, weight = FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900))),
+    Font(R.font.nunito_bold, FontWeight.Bold),
+    Font(R.font.nunito_extrabold, FontWeight.ExtraBold),
+    Font(R.font.nunito_black, FontWeight.Black),
 )
 
 private fun type(size: Int, height: Int, weight: FontWeight, tracking: Double = 0.0, family: FontFamily = inter) =
