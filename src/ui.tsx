@@ -5,12 +5,7 @@ import type { PhotoRecord } from './types';
 export const art = (name: string) => `${import.meta.env.BASE_URL}art/${name}`;
 export const formatBytes = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes < 1024 * 1024 ? `${Math.max(0, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-export function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url; link.download = name; link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
+export { downloadBlob } from './lib/download';
 export function Curator({ className }: { className?: string }) {
   return <picture className={cx('curator', className)}><source media="(prefers-reduced-motion: reduce)" srcSet={art('mimi-still.png')} /><img src={art('mimi.gif')} alt="Mimi, your little orange cat curator, blinking" width="128" height="128" /></picture>;
 }

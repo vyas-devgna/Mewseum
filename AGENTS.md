@@ -1,10 +1,10 @@
 # Project continuation
 
-Read `README.md` and `docs/ANDROID_NATIVE_HANDOFF.md` before continuing native Android development. The current repository is a working web/PWA checkpoint; native Android is the next implementation, not an existing APK.
+[Mewseum for Android](android/README.md) is the primary app. Read the [historical Android handoff](docs/ANDROID_NATIVE_HANDOFF.md) for the web data contracts and migration requirements. GitHub Pages shows Android distribution links and a browser-library ZIP export. The previous web app source remains available for ZIP compatibility and development checks.
 
-Keep all personal media, metadata, and intelligence on the device. Cloudflare is only a CDN for public pinned model/runtime assets. Do not reconnect the archived cloud inference or vault code. Fresh installations must start with zero media and no sample profiles; local AI remains optional.
+Keep all personal media, metadata, and intelligence on the device. Cloudflare is only a CDN for public pinned model/runtime assets. Do not reconnect the archived cloud inference or vault code. Fresh installations start with zero media and no sample profiles. Local AI is optional.
 
-The BoardUI rules below govern the React web UI in `src/`. For the requested native Android app, use Kotlin and Jetpack Compose native components while carrying over Mewseum's visual identity, accessibility, and data rules. Do not wrap the PWA in a WebView as the native implementation.
+The BoardUI rules below cover the React web source. Under `android/`, use Kotlin and native Jetpack Compose components and preserve Mewseum’s visual identity, accessibility, and data rules.
 
 <!-- boardui:rules:start -->
 # BoardUI design rules

@@ -8,5 +8,5 @@
     "baseUrl": ".", "paths": {"@/*": ["src/*"]},
     "types": ["vite/client", "vite-plugin-pwa/client"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "site", "vite.config.ts", "vite.pages.config.ts"]
 }
