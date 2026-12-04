@@ -34,6 +34,11 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import kotlin.math.PI
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import androidx.compose.runtime.DisposableEffect
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -76,11 +81,50 @@ internal class Petal(
 
 internal class RestingPetal(val x: Float, val y: Float, val sinceMs: Long, val tint: Color, val turn: Float)
 
+/** A leaf let go by a vine, drifting down toward the bottom bar. */
+internal class LeafDrop(
+    val bornMs: Long, val x0: Float, val y0: Float, val fall: Float, val sway: Float, val omega: Float,
+    val phase: Float, val drift: Float, val spin: Float, val length: Float, val dark: Boolean,
+) {
+    fun x(ms: Long): Float {
+        val t = (ms - bornMs) / 1000f
+        return x0 + drift * t + sway * sin(omega * t + phase)
+    }
+    fun y(ms: Long): Float = y0 + fall * (ms - bornMs) / 1000f
+    fun turn(ms: Long): Float {
+        val t = (ms - bornMs) / 1000f
+        return spin * t + 40f * sin(omega * t + phase)
+    }
+}
+
+/** A leaf lying on the top edge of the bottom bar. */
+internal class FallenLeaf(val x: Float, val y: Float, val turn: Float, val length: Float, val dark: Boolean)
+
+/** A fallen leaf thrown into the air by a shake: it flies up and out, then falls away. */
+internal class Gust(
+    val bornMs: Long, val x0: Float, val y0: Float, val vx: Float, val vy: Float, val gravity: Float,
+    val spin: Float, val turn0: Float, val length: Float, val dark: Boolean,
+) {
+    fun x(ms: Long): Float = x0 + vx * (ms - bornMs) / 1000f
+    fun y(ms: Long): Float {
+        val t = (ms - bornMs) / 1000f
+        return y0 + vy * t + .5f * gravity * t * t
+    }
+    fun turn(ms: Long): Float = turn0 + spin * (ms - bornMs) / 1000f
+}
+
+/** The top edge of the bottom bar in layer coordinates, where fallen leaves settle. */
+internal class RestLine(val left: Float, val right: Float, val y: Float)
+
 internal class PetalField {
     var nowMs by mutableLongStateOf(0L)
         private set
     val petals = mutableListOf<Petal>()
     val rests = mutableListOf<RestingPetal>()
+    val drops = mutableListOf<LeafDrop>()
+    val fallen = mutableListOf<FallenLeaf>()
+    val gusts = mutableListOf<Gust>()
+    private var nextLeaf = 0L
     private var growthStart = -1L
     private var nextSpawn = 0L
     private val random = Random(11)
@@ -92,7 +136,18 @@ internal class PetalField {
         return t * t * (3 - 2 * t)
     }
 
-    fun advance(now: Long, vines: List<Vine>, width: Float, height: Float, d: Float) {
+    /** A shake throws every leaf lying on the bar into the air. */
+    fun scatter(now: Long, d: Float) {
+        for (leaf in fallen) {
+            val side = if (random.nextBoolean()) 1f else -1f
+            gusts += Gust(now, leaf.x, leaf.y, side * (90f + random.nextFloat() * 200f) * d,
+                -(260f + random.nextFloat() * 320f) * d, 380f * d, (random.nextFloat() - .5f) * 600f,
+                leaf.turn, leaf.length, leaf.dark)
+        }
+        fallen.clear()
+    }
+
+    fun advance(now: Long, vines: List<Vine>, width: Float, height: Float, d: Float, rest: RestLine? = null) {
         if (growthStart < 0) {
             growthStart = now
             nextSpawn = now + (GROW_MS * .3f).toLong()
@@ -110,6 +165,31 @@ internal class PetalField {
             }
             nextSpawn = now + 3500 + random.nextInt(3000)
         }
+        if (now >= nextLeaf && drops.size < 4 && growth() >= .3f) {
+            val from = vines.flatMap { it.leaves }.filter { it.at.y < height * .7f && it.appear <= growth() }.randomOrNull(random)
+            if (from != null) {
+                val inward = if (from.at.x < width / 2) 1f else -1f
+                drops += LeafDrop(now, from.at.x, from.at.y, (FALL_DP + 6f) * d, (8f + random.nextFloat() * 8f) * d,
+                    1f + random.nextFloat() * .6f, random.nextFloat() * 6.28f, inward * (6f + random.nextFloat() * 10f) * d,
+                    (random.nextFloat() - .5f) * 70f, from.length * .8f, from.dark)
+            }
+            nextLeaf = now + 4000 + random.nextInt(4000)
+        }
+        drops.removeAll { drop ->
+            val x = drop.x(now)
+            val y = drop.y(now)
+            when {
+                rest != null && y >= rest.y - 2f * d && x in (rest.left + 6f * d)..(rest.right - 6f * d) -> {
+                    if (fallen.size >= 12) fallen.removeAt(0)
+                    fallen += FallenLeaf(x, rest.y - 2f * d,
+                        (random.nextFloat() - .5f) * 40f + if (random.nextBoolean()) 180f else 0f, drop.length, drop.dark)
+                    true
+                }
+                y > height + 24f * d -> true
+                else -> false
+            }
+        }
+        gusts.removeAll { it.y(now) > height + 40f * d || now - it.bornMs > 6000 }
         petals.removeAll { it.y(now) > height + 24f * d }
         rests.removeAll { now - it.sinceMs > REST_MS }
     }
@@ -251,6 +331,19 @@ private fun DrawScope.drawBud(at: Offset, size: Float, turn: Float, tint: Color,
     }
 }
 
+private fun DrawScope.drawLeaf(at: Offset, length: Float, turn: Float, color: Color) {
+    val width = length * .46f
+    rotate(turn, at) {
+        val body = Path().apply {
+            moveTo(at.x, at.y)
+            cubicTo(at.x + length * .3f, at.y - width, at.x + length * .75f, at.y - width * .7f, at.x + length, at.y)
+            cubicTo(at.x + length * .75f, at.y + width * .7f, at.x + length * .3f, at.y + width, at.x, at.y)
+            close()
+        }
+        drawPath(body, color)
+    }
+}
+
 private fun DrawScope.drawFallingPetal(at: Offset, size: Float, turn: Float, flutter: Float, tint: Color, ink: Color, alpha: Float) {
     withTransform({
         translate(at.x, at.y)
@@ -324,6 +417,11 @@ internal fun BlossomGarden(
             val flutter = .3f + .7f * abs(cos(petal.omega * 1.7f * age + petal.phase))
             val alpha = (age / .7f).coerceIn(0f, 1f)
             drawFallingPetal(Offset(petal.x(now), petal.y(now)), petal.size, petal.turn(now), flutter, petal.tint, ink, alpha)
+        }
+        if (showPetals) {
+            garden.drops.toList().forEach { drawLeaf(Offset(it.x(now), it.y(now)), it.length, it.turn(now), if (it.dark) leafDark else leafLight) }
+            garden.fallen.toList().forEach { drawLeaf(Offset(it.x, it.y), it.length, it.turn, if (it.dark) leafDark else leafLight) }
+            garden.gusts.toList().forEach { drawLeaf(Offset(it.x(now), it.y(now)), it.length, it.turn(now), if (it.dark) leafDark else leafLight) }
         }
         (if (showPetals) garden.rests.toList() else emptyList()).forEach { rest ->
             val t = ((now - rest.sinceMs) / PetalField.REST_MS.toFloat()).coerceIn(0f, 1f)
@@ -465,6 +563,9 @@ internal class PetalPlay {
 internal class BlossomState {
     val garden = PetalField()
     val play = PetalPlay()
+
+    /** Set from the accelerometer thread when the phone is shaken; the frame loop picks it up. */
+    @Volatile var shaken = false
 }
 
 /**
@@ -486,6 +587,32 @@ internal fun BlossomLayer(
     val garden = state.garden
     val play = state.play
     val canCatch by rememberUpdatedState(free)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Three hard jolts inside a second count as a shake.
+    DisposableEffect(front, animate) {
+        val manager = if (front && animate) context.getSystemService(SensorManager::class.java) else null
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (manager == null || sensor == null) return@DisposableEffect onDispose { }
+        val listener = object : SensorEventListener {
+            var strikes = 0
+            var first = 0L
+            var last = 0L
+            override fun onSensorChanged(event: SensorEvent) {
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+                if (kotlin.math.sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH < 2.3f) return
+                val at = event.timestamp / 1_000_000L
+                if (at - last < 120) return
+                last = at
+                if (at - first > 900) { first = at; strikes = 0 }
+                if (++strikes >= 3) { strikes = 0; state.shaken = true }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        onDispose { manager.unregisterListener(listener) }
+    }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     BoxWithConstraints(modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
         val width = constraints.maxWidth.toFloat()
@@ -497,6 +624,7 @@ internal fun BlossomLayer(
             if (!front || !animate || !visible || width <= 0f) return@LaunchedEffect
             var last = 0L
             var shown = 0L
+            var tumbleCooldown = 0L
             try {
                 while (true) {
                     val ms = withFrameNanos { it / 1_000_000 }
@@ -504,9 +632,19 @@ internal fun BlossomLayer(
                     // Thirty frames a second is plenty for drifting petals and spares the battery.
                     if (ms - shown < 30) continue
                     shown = ms
-                    garden.advance(ms, vines, width, height, d)
                     val rail = placement.rail
+                    val line = rail?.let { RestLine(it.left - origin.x, it.left - origin.x + it.width, it.top - origin.y) }
+                    garden.advance(ms, vines, width, height, d, line)
                     val ready = canCatch && rail != null && !placement.motion.holding
+                    if (state.shaken) {
+                        state.shaken = false
+                        garden.scatter(ms, d)
+                        if (ready && ms >= tumbleCooldown) {
+                            play.abort(ms, placement.motion, garden)
+                            placement.motion.play(MimiClip.Tumble)
+                            tumbleCooldown = ms + 8000
+                        }
+                    }
                     val geometry = rail?.let {
                         StageGeometry(it.left - origin.x, it.top - origin.y, it.width, petHeight, 4, rtl, d)
                     }

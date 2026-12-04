@@ -31,6 +31,8 @@ internal enum class MimiClip(vararg val poses: Pair<MimiPose, Long>) {
     Scroll(MimiPose.Run1 to 70L, MimiPose.Run2 to 70L, MimiPose.Run3 to 70L,
         MimiPose.Run4 to 70L, MimiPose.Run1 to 70L, MimiPose.Run2 to 70L, MimiPose.Skid to 140L),
     ImportHop(MimiPose.Jump to 120L, MimiPose.Land to 120L, MimiPose.Parcel to 420L),
+    // A shake of the phone: startled, flops onto her back, delighted, then rights herself.
+    Tumble(MimiPose.Alert to 240L, MimiPose.PetalPlay to 2000L, MimiPose.Wake to 300L, MimiPose.Alert to 120L),
     // Crouch, spring (the paws meet the petal 390ms in), clap it, hold it, roll over and bat it, sniff it, let it go.
     PetalCatch(MimiPose.PetalCrouch to 170L, MimiPose.PetalLeap to 220L, MimiPose.PetalClap to 260L,
         MimiPose.PetalHold to 700L, MimiPose.PetalPlay to 1400L, MimiPose.PetalSniff to 800L, MimiPose.PetalLeave to 900L),
