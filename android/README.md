@@ -31,6 +31,10 @@ layouts. To refresh the reference images when making intentional design changes,
 
 ## Library and backups
 
+**Find cats on this phone** reviews the images and video thumbnails Android lets Mewseum see.
+The scan runs locally. Results are grouped by month, and originals are copied into the museum
+only after you choose **Add all** or **Add selected**. You can change or limit access in the scan screen.
+
 The database and app-owned originals are private. Imports stream into temporary storage, validate the original, and deduplicate with SHA-256. Cached thumbnails can be regenerated. Photos retain their original bytes. The full-screen viewer opens videos inline, loops clips up to 10 seconds, and offers an autoplay switch in Settings. Retain your own ZIP backup before uninstalling or deleting app data.
 
 Open Settings to back up your museum or restore a backup. The archive remains compatible with the web app. To export part of the gallery, long-press a memory, select items and tap **Export ZIP**. An archive contains original media and metadata. Pick a destination you trust.

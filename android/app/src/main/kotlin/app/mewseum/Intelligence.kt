@@ -284,16 +284,10 @@ private class ClipEngine(context: Context, private val tokenizer: ClipTokenizer)
     override fun close() = session.close()
 }
 
-private class PetVision(context: Context) : AutoCloseable {
+internal class PetDetector(context: Context) : AutoCloseable {
     private val detector = modelSession(context, "pets.onnx")
-    private val descriptor = try {
-        modelSession(context, "details.onnx")
-    } catch (failure: Exception) {
-        detector.close()
-        throw failure
-    }
 
-    fun find(bitmap: Bitmap): List<Pair<Float, FloatArray>> {
+    fun boxes(bitmap: Bitmap): List<Pair<Float, FloatArray>> {
         val side = 300
         val scaled = Bitmap.createScaledBitmap(bitmap, side, side, true)
         val pixels = IntArray(side * side)
@@ -306,7 +300,7 @@ private class PetVision(context: Context) : AutoCloseable {
             buffer.put(pixel.toByte())
         }
         buffer.rewind()
-        val boxes = OnnxTensor.createTensor(environment, buffer, longArrayOf(1, 300, 300, 3), OnnxJavaType.UINT8).use { input ->
+        return OnnxTensor.createTensor(environment, buffer, longArrayOf(1, 300, 300, 3), OnnxJavaType.UINT8).use { input ->
             detector.run(mapOf("inputs" to input)).use { result ->
                 val rectangles = ((result["detection_boxes"].get().value as Array<*>)[0] as Array<*>)
                 val labels = (result["detection_classes"].get().value as Array<*>)[0] as FloatArray
@@ -315,7 +309,22 @@ private class PetVision(context: Context) : AutoCloseable {
                     .sortedByDescending { scores[it] }.take(3).map { scores[it] to (rectangles[it] as FloatArray) }.toList()
             }
         }
-        return boxes.mapNotNull { (confidence, box) ->
+    }
+
+    override fun close() = detector.close()
+}
+
+private class PetVision(context: Context) : AutoCloseable {
+    private val detector = PetDetector(context)
+    private val descriptor = try {
+        modelSession(context, "details.onnx")
+    } catch (failure: Exception) {
+        detector.close()
+        throw failure
+    }
+
+    fun find(bitmap: Bitmap): List<Pair<Float, FloatArray>> =
+        detector.boxes(bitmap).mapNotNull { (confidence, box) ->
             val left = floor(box[1].coerceIn(0f, 1f) * bitmap.width).toInt()
             val top = floor(box[0].coerceIn(0f, 1f) * bitmap.height).toInt()
             val width = ceil(box[3].coerceIn(0f, 1f) * bitmap.width).toInt() - left
@@ -333,10 +342,8 @@ private class PetVision(context: Context) : AutoCloseable {
                 if (crop !== bitmap) crop.recycle()
             }
         }
-    }
 
     override fun close() {
-        descriptor.close()
-        detector.close()
+        try { descriptor.close() } finally { detector.close() }
     }
 }

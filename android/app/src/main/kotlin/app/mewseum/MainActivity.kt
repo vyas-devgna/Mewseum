@@ -127,6 +127,22 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         if (aiEnabled.value) ai.enqueue()
     }
 
+    fun importGalleryMatches(uris: List<Uri>) = runWork("Adding your cats’ photos") {
+        var added = 0
+        var duplicates = 0
+        val failures = mutableListOf<String>()
+        for ((batchIndex, batch) in uris.chunked(IMPORT_LIMIT).withIndex()) {
+            val result = store.import(batch) { complete, _ ->
+                work.value = WorkStatus("Adding your cats’ photos", batchIndex * IMPORT_LIMIT + complete, uris.size)
+            }
+            added += result.imported
+            duplicates += result.duplicates
+            failures += result.errors
+        }
+        report(Report(added, duplicates, failures))
+        if (preferences.data.first()[aiEnabledKey] == true) ai.enqueue()
+    }
+
     fun restore(uri: Uri) = runWork("Checking this backup") {
         report(backups.restore(uri) { complete, total ->
             work.value = WorkStatus("Checking this backup", complete, total)

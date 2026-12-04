@@ -92,6 +92,16 @@ fun MewseumApp(model: MewseumModel) {
     var currentAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var currentCat by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var scanningDevice by rememberSaveable { mutableStateOf(false) }
+    var permissionResult by remember { mutableIntStateOf(0) }
+    val galleryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        permissionResult++
+    }
+    val requestGalleryAccess = { galleryPermission.launch(deviceGalleryPermissions()) }
+    val findCats = {
+        scanningDevice = true
+        if (!canScanDeviceGallery(context)) requestGalleryAccess()
+    }
     var trashOpen by rememberSaveable { mutableStateOf(false) }
     var groupToReview by remember { mutableStateOf<PetGroup?>(null) }
     var similarTo by rememberSaveable { mutableStateOf<String?>(null) }
@@ -194,9 +204,10 @@ fun MewseumApp(model: MewseumModel) {
             visualLoading = false
         }
     }
-    BackHandler(setup == true && (detail != null || settings || selected.isNotEmpty() || currentAlbum != null ||
+    BackHandler(setup == true && (detail != null || settings || scanningDevice || selected.isNotEmpty() || currentAlbum != null ||
         currentCat != null || similarTo != null || memoriesView || tab != GalleryTab.Photos)) {
         when {
+            scanningDevice -> scanningDevice = false
             settings -> settings = false
             detail != null -> detail = null
             selected.isNotEmpty() -> selected = arrayListOf()
@@ -245,7 +256,7 @@ fun MewseumApp(model: MewseumModel) {
         contentWindowInsets = if (openMemory == null) ScaffoldDefaults.contentWindowInsets else WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (setup == true && openMemory == null && selected.isEmpty() && !settings) {
+            if (setup == true && openMemory == null && selected.isEmpty() && !settings && !scanningDevice) {
                 FloatingGalleryNavigation(tab, quiet) { next ->
                     tab = next; currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false
                     if (next != GalleryTab.Photos) filter = MediaFilter.All
@@ -258,7 +269,16 @@ fun MewseumApp(model: MewseumModel) {
             setup == null -> Box(surface, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             setup == false -> Welcome(surface, quiet, model::completeSetup,
                 choose = { model.completeSetup(); add() },
+                findCats = { model.completeSetup(); findCats() },
                 restore = { model.completeSetup(); restoreAction() })
+            scanningDevice -> key(permissionResult) {
+                GalleryScan(surface, back = { scanningDevice = false }, requestAccess = requestGalleryAccess) { uris ->
+                    scanningDevice = false
+                    tab = GalleryTab.Photos
+                    filter = MediaFilter.All
+                    model.importGalleryMatches(uris)
+                }
+            }
             settings -> Settings(surface, model, quiet, enabled, autoplay, exportAll, restoreAction) { settings = false }
             openMemory != null -> MemoryDetail(
                 surface, openMemory, library.cats, model.store,
@@ -339,7 +359,7 @@ fun MewseumApp(model: MewseumModel) {
                 when {
                     tab == GalleryTab.Home && !viewingSubgallery ||
                         tab == GalleryTab.Photos && library.photos.isEmpty() && !viewingSubgallery -> Home(
-                        library, model.store, add, takePhoto, restoreAction, enabled, indexing,
+                        library, model.store, add, takePhoto, findCats, restoreAction, enabled, indexing,
                         reviewCount = proposedGroups.size,
                         enableOrganizing = { model.setAi(true) },
                         reviewPets = { tab = GalleryTab.Cats },
@@ -354,7 +374,7 @@ fun MewseumApp(model: MewseumModel) {
                                 SearchTools(query, { query = it }, visualLoading)
                             } else {
                                 LibraryToolbar(filter, { filter = it }, denseGrid, { denseGrid = !denseGrid },
-                                    onHighlights = { tab = GalleryTab.Home })
+                                    findCats = findCats)
                             }
                         }
                         if (tab == GalleryTab.Search && query.isBlank() && !viewingSubgallery && selected.isEmpty()) {
@@ -458,7 +478,8 @@ private fun Header(title: String, back: (() -> Unit)?, settings: () -> Unit, act
 }
 
 @Composable
-private fun Welcome(modifier: Modifier, quiet: Boolean, finish: () -> Unit, choose: () -> Unit, restore: () -> Unit) {
+private fun Welcome(modifier: Modifier, quiet: Boolean, finish: () -> Unit, choose: () -> Unit,
+    findCats: () -> Unit, restore: () -> Unit) {
     var importStep by rememberSaveable { mutableStateOf(false) }
     BackHandler(importStep) { importStep = false }
     LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -472,6 +493,7 @@ private fun Welcome(modifier: Modifier, quiet: Boolean, finish: () -> Unit, choo
         if (importStep) {
             item { ScreenHeading("Bring in your cats", Modifier.fillMaxWidth()) }
             item { Button(choose, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Choose photos") } }
+            item { OutlinedButton(findCats, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Find cats on this phone") } }
             item { OutlinedButton(restore, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Restore a backup") } }
         } else {
             item { WelcomeArtwork("A little museum") }
@@ -504,7 +526,7 @@ private fun WelcomeArtwork(title: String) {
 
 @Composable
 private fun Home(library: LibrarySnapshot, store: LibraryStore, add: () -> Unit,
-    takePhoto: () -> Unit, restore: () -> Unit, organizing: Boolean, indexing: Boolean,
+    takePhoto: () -> Unit, findCats: () -> Unit, restore: () -> Unit, organizing: Boolean, indexing: Boolean,
     reviewCount: Int, enableOrganizing: () -> Unit, reviewPets: () -> Unit, openMemories: () -> Unit,
     favorites: () -> Unit, photos: () -> Unit, open: (Memory) -> Unit) {
     val featured = remember(library.photos) {
@@ -527,6 +549,7 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, add: () -> Unit,
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(takePhoto) { Text("Take a photo") }
+                    TextButton(findCats) { Text("Find cats on this phone") }
                     TextButton(restore) { Text("Bring in a backup") }
                 }
             }
@@ -626,14 +649,10 @@ private fun SearchStart(enabled: Boolean, hasMemories: Boolean, optIn: () -> Uni
 
 @Composable
 private fun LibraryToolbar(filter: MediaFilter, setFilter: (MediaFilter) -> Unit, dense: Boolean,
-    toggleDensity: () -> Unit, onHighlights: () -> Unit) {
+    toggleDensity: () -> Unit, findCats: () -> Unit) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onHighlights) {
-                Icon(Icons.Default.Star, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Highlights")
-            }
+            TextButton(findCats) { Text("Find cats on this phone") }
             Spacer(Modifier.weight(1f))
             IconButton(toggleDensity) {
                 Icon(painterResource(R.drawable.ic_gallery), if (dense) "Larger photos" else "Smaller photos")
