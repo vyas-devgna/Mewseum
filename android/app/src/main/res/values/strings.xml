@@ -3,11 +3,12 @@
     <string name="shortcut_add">Add memories</string>
     <string name="shortcut_favorites">Favorites</string>
     <string name="widget_open">Mimi</string>
+    <string name="widget_open_icon">↗</string>
     <string name="widget_name">Mimi companion</string>
     <string name="widget_pet">Pet Mimi</string>
     <string name="widget_favorite_name">Favorite photo</string>
-    <string name="widget_favorite_caption">♥ Favorites</string>
-    <string name="widget_favorite_empty">Favorite a photo</string>
+    <string name="widget_favorite_caption">♥</string>
+    <string name="widget_favorite_empty">♡</string>
     <color name="launcher_oat">#FFE0C4</color>
     <style name="Theme.Mewseum" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FFF7ED</item>

@@ -126,7 +126,7 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     init {
         edit { ai.prepare() }
         viewModelScope.launch {
-            library.map { snapshot -> snapshot.photos.filter { it.favorite || it.isSticker } }.distinctUntilChanged().collect {
+            library.map { snapshot -> snapshot.photos.filter(Memory::favorite) + snapshot.stickers }.distinctUntilChanged().collect {
                 runCatching { refreshPhotoWidgets(application, it) }
             }
         }

@@ -1,19 +1,17 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_panel" android:padding="6dp">
+    android:background="@drawable/widget_panel" android:padding="4dp">
     <ImageView android:id="@+id/mimi_widget_pet"
         android:layout_width="match_parent" android:layout_height="match_parent"
-        android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:layout_marginBottom="30dp"
+        android:layout_marginBottom="10dp"
         android:scaleType="fitCenter" android:contentDescription="@string/widget_pet"
         android:src="@drawable/mimi_widget_sit"/>
-    <LinearLayout android:orientation="horizontal" android:layout_gravity="bottom"
-        android:layout_width="match_parent" android:layout_height="wrap_content">
-        <TextView android:id="@+id/mimi_widget_open" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="48dp" android:gravity="center" android:fontFamily="sans-serif-medium"
-            android:textColor="#472E24" android:text="@string/widget_open" android:textSize="13sp"
-            android:contentDescription="@string/widget_open_app"/>
-        <TextView android:id="@+id/mimi_widget_feed" android:layout_width="48dp" android:layout_height="48dp"
-            android:gravity="center" android:text="@string/widget_treat_icon" android:textSize="19sp"
-            android:contentDescription="@string/widget_feed"/>
-    </LinearLayout>
+    <TextView android:id="@+id/mimi_widget_open" android:layout_width="40dp" android:layout_height="40dp"
+        android:layout_gravity="bottom|start" android:background="@drawable/widget_orb"
+        android:gravity="center" android:text="@string/widget_open_icon" android:textColor="#FFFFFF" android:textSize="16sp"
+        android:contentDescription="@string/widget_open_app"/>
+    <TextView android:id="@+id/mimi_widget_feed" android:layout_width="40dp" android:layout_height="40dp"
+        android:layout_gravity="bottom|end" android:background="@drawable/widget_orb"
+        android:gravity="center" android:text="@string/widget_treat_icon" android:textSize="18sp"
+        android:contentDescription="@string/widget_feed"/>
 </FrameLayout>

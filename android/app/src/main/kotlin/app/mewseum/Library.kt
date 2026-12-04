@@ -108,10 +108,12 @@ class LibraryConverters {
     @TypeConverter fun analysisTo(value: Observation?): String? = value?.let { archiveJson.encodeToString(it) }
 }
 
+/** `photos` holds the real library; cut-out stickers live apart in `stickers` so they never double up in the grid. */
 data class LibrarySnapshot(
     val photos: List<Memory> = emptyList(),
     val cats: List<Cat> = emptyList(),
-    val albums: List<Album> = emptyList()
+    val albums: List<Album> = emptyList(),
+    val stickers: List<Memory> = emptyList(),
 )
 
 @Dao
@@ -138,7 +140,7 @@ interface LibraryDao {
     @Query("DELETE FROM collections WHERE id = :id") suspend fun deleteAlbum(id: String)
     @Query("SELECT * FROM vectors WHERE version = :version AND memoryId NOT IN (SELECT memoryId FROM trash)") suspend fun vectors(version: String): List<VectorRow>
     @Query("SELECT * FROM photos WHERE id NOT IN (SELECT memoryId FROM vectors WHERE version = :version) " +
-        "AND id NOT IN (SELECT memoryId FROM trash) ORDER BY importedAt LIMIT :limit")
+        "AND id NOT IN (SELECT memoryId FROM trash) AND fileName != 'Mewseum sticker.png' ORDER BY importedAt LIMIT :limit")
     suspend fun nextUnindexed(version: String, limit: Int): List<Memory>
     @Query("SELECT COUNT(*) FROM vectors WHERE version = :version") suspend fun indexedCount(version: String): Int
     @Upsert suspend fun putVector(row: VectorRow)
@@ -165,7 +167,10 @@ abstract class LibraryDatabase : RoomDatabase() {
 data class LibraryFilter(val favorites: Boolean = false, val type: String? = null)
 
 fun LibraryDao.observeLibrary(): Flow<LibrarySnapshot> =
-    combine(observePhotos(), observeCats(), observeAlbums(), ::LibrarySnapshot)
+    combine(observePhotos(), observeCats(), observeAlbums()) { all, cats, albums ->
+        val (stickers, photos) = all.partition(Memory::isSticker)
+        LibrarySnapshot(photos, cats, albums, stickers)
+    }
 
 fun openLibrary(context: Context): LibraryDatabase =
     Room.databaseBuilder(context.applicationContext, LibraryDatabase::class.java, "library.db").build()

@@ -102,13 +102,18 @@ internal fun FloatingGalleryNavigation(
                     Box(Modifier.matchParentSize().padding(4.dp)) {
                         Box(Modifier.offset { IntOffset((slot.toPx() * pill).roundToInt(), 0) }.width(slot).fillMaxHeight()
                             .graphicsLayer { alpha = pillAlpha }.clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer))
+                            .background(MaterialTheme.colorScheme.primary)) {
+                            // The signal dot: one small red point marks where you are.
+                            Box(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 9.dp).size(6.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiary))
+                        }
                     }
                     Row(Modifier.fillMaxWidth().padding(4.dp)) {
                         tabs.forEach { tab ->
                             val isActive = active == tab
                             val tint by animateColorAsState(
-                                if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 label = "Tab icon",
                             )
                             val pop by animateFloatAsState(if (isActive) 1.14f else 1f, MuseumSpring.Bouncy.spec(), label = "Tab pop")
@@ -132,13 +137,6 @@ internal fun FloatingGalleryNavigation(
                                 }
                                 if (asset == null) Icon(Icons.Default.Star, tab.label, icon, tint = tint)
                                 else Icon(painterResource(asset), tab.label, icon, tint = tint)
-                                // Icons carry the bar; only the current place is named.
-                                AnimatedVisibility(showTabLabels && isActive,
-                                    enter = expandVertically(MuseumSpring.Snappy.spec()) + fadeIn(),
-                                    exit = shrinkVertically(MuseumSpring.Snappy.spec()) + fadeOut()) {
-                                    Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                        modifier = Modifier.clearAndSetSemantics {})
-                                }
                             }
                         }
                     }

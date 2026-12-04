@@ -23,6 +23,15 @@ import app.mewseum.core.design.wordmark
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.mewseum.core.design.dotGrid
+import app.mewseum.core.design.DotLoader
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -136,33 +145,18 @@ fun MewseumApp(model: MewseumModel) {
     var mimiCue by remember { mutableStateOf<MimiClip?>(null) }
     val mimiPlacement = remember { MimiPlacement() }
     var scanningDevice by rememberSaveable { mutableStateOf(false) }
-    var pickedForScan by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
-    val scanPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(IMPORT_LIMIT)) { uris ->
-        if (uris.isNotEmpty()) {
-            pickedForScan = ArrayList(uris.take(IMPORT_LIMIT))
-            scanningDevice = true
-        }
-    }
-    val chooseForScan = {
-        scanPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-    }
-    val closeScan = {
-        scanningDevice = false
-        pickedForScan = arrayListOf()
-    }
+    val closeScan = { scanningDevice = false }
     var permissionResult by remember { mutableIntStateOf(0) }
     val galleryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionResult++
     }
     val requestGalleryAccess = { galleryPermission.launch(deviceGalleryPermissions()) }
-    val findCats = {
-        pickedForScan = arrayListOf()
-        scanningDevice = true
-    }
+    val findCats = { scanningDevice = true }
     var trashOpen by rememberSaveable { mutableStateOf(false) }
     var groupToReview by remember { mutableStateOf<PetGroup?>(null) }
     var similarTo by rememberSaveable { mutableStateOf<String?>(null) }
     var memoriesView by rememberSaveable { mutableStateOf(false) }
+    var stickersView by rememberSaveable { mutableStateOf(false) }
     var timelineScale by rememberSaveable { mutableStateOf(TimelineScale.Months) }
     var undoTrash by remember { mutableStateOf<Memory?>(null) }
     var confirmation by remember { mutableStateOf<String?>(null) }
@@ -190,7 +184,7 @@ fun MewseumApp(model: MewseumModel) {
     var savingSticker by rememberSaveable { mutableStateOf<String?>(null) }
     var showStickerPack by rememberSaveable { mutableStateOf(false) }
     val saveSticker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        val sticker = library.photos.firstOrNull { it.id == savingSticker && it.isSticker }
+        val sticker = library.stickers.firstOrNull { it.id == savingSticker }
         savingSticker = null
         if (uri != null && sticker != null) model.edit {
             try {
@@ -206,7 +200,7 @@ fun MewseumApp(model: MewseumModel) {
             }
         }
     }
-    val stickers = remember(library.photos) { library.photos.filter { it.isSticker }.take(30) }
+    val stickers = remember(library.stickers) { library.stickers.take(30) }
     var activeCapture by rememberSaveable { mutableStateOf<String?>(null) }
     val capture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = activeCapture?.let { File(context.cacheDir, "capture/$it") }
@@ -295,7 +289,7 @@ fun MewseumApp(model: MewseumModel) {
         }
     }
     BackHandler(setup == true && (detail != null || settings || scanningDevice || selected.isNotEmpty() || currentAlbum != null ||
-        currentCat != null || similarTo != null || memoriesView || tab != GalleryTab.Photos)) {
+        currentCat != null || similarTo != null || memoriesView || stickersView || tab != GalleryTab.Photos)) {
         when {
             scanningDevice -> closeScan()
             settings -> settings = false
@@ -305,6 +299,7 @@ fun MewseumApp(model: MewseumModel) {
             currentCat != null -> currentCat = null
             similarTo != null -> similarTo = null
             memoriesView -> memoriesView = false
+            stickersView -> stickersView = false
             else -> tab = GalleryTab.Photos
         }
     }
@@ -316,14 +311,14 @@ fun MewseumApp(model: MewseumModel) {
         send.clipData = android.content.ClipData.newUri(context.contentResolver, memory.fileName, uri)
         context.startActivity(Intent.createChooser(send, if (memory.isSticker) "Share sticker" else "Share memory"))
     }
-    val openMemory = library.photos.firstOrNull { it.id == detail }
+    val openMemory = library.photos.firstOrNull { it.id == detail } ?: library.stickers.firstOrNull { it.id == detail }
     val activeAlbum = library.albums.firstOrNull { it.id == currentAlbum }
     val activeCat = library.cats.firstOrNull { it.id == currentCat }
-    val viewingSubgallery = activeAlbum != null || activeCat != null || similarTo != null || memoriesView
+    val viewingSubgallery = activeAlbum != null || activeCat != null || similarTo != null || memoriesView || stickersView
     val memoryStory = remember(library.photos) { library.photos.filter(Memory::favorite).take(25)
         .ifEmpty { library.photos.take(15) } }
     val gallery by produceState(emptyList<Memory>(), library, filter, query, visualIds, activeAlbum,
-        activeCat, similarTo, memoriesView, tab) {
+        activeCat, similarTo, memoriesView, stickersView, tab) {
         value = withContext(Dispatchers.Default) {
             val byId = library.photos.associateBy(Memory::id)
             val filterMedia: (Memory) -> Boolean = {
@@ -333,6 +328,7 @@ fun MewseumApp(model: MewseumModel) {
                 activeAlbum != null -> library.photos.filter { matchesAlbum(activeAlbum, it) }
                 activeCat != null -> library.photos.filter { activeCat.id in it.catIds }
                 memoriesView -> memoryStory
+                stickersView -> library.stickers
                 similarTo != null -> visualIds.orEmpty().mapNotNull(byId::get)
                 tab != GalleryTab.Search || query.isBlank() -> library.photos.filter(filterMedia)
                 else -> fuseMuseumSearch(searchMemories(library, searchQuery),
@@ -381,8 +377,7 @@ fun MewseumApp(model: MewseumModel) {
                     findCats = { model.completeSetup(); findCats() },
                     restore = { model.completeSetup(); restoreAction() })
                 scanningDevice -> key(permissionResult) {
-                    GalleryScan(surface, pickedForScan, back = closeScan, requestAccess = requestGalleryAccess,
-                        choosePhotos = chooseForScan) { uris ->
+                    GalleryScan(surface, back = closeScan, requestAccess = requestGalleryAccess) { uris ->
                         closeScan()
                         tab = GalleryTab.Photos
                         filter = MediaFilter.All
@@ -392,7 +387,8 @@ fun MewseumApp(model: MewseumModel) {
                 settings -> Settings(surface, model, quiet, enabled, autoplay, exportAll, restoreAction) { settings = false }
                 openMemory != null -> MemoryDetail(
                     surface, openMemory, library.cats, model.store,
-                    gallery.takeIf { found -> found.any { it.id == openMemory.id } } ?: library.photos,
+                    gallery.takeIf { found -> found.any { it.id == openMemory.id } }
+                        ?: if (openMemory.isSticker) library.stickers else library.photos,
                     autoplay = autoplay,
                     back = { detail = null }, navigate = { detail = it.id },
                     onShare = { shareMemory(openMemory) },
@@ -422,11 +418,13 @@ fun MewseumApp(model: MewseumModel) {
                         title = activeAlbum?.name ?: activeCat?.name ?: when {
                             similarTo != null -> "Similar photos"
                             memoriesView -> "Little moments"
+                            stickersView -> "Stickers"
                             tab == GalleryTab.Photos && library.photos.isEmpty() -> "Mewseum"
                             else -> tab.label
                         },
                         back = if (viewingSubgallery) ({
-                            currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false; selected = arrayListOf()
+                            currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false; stickersView = false
+                            selected = arrayListOf()
                         }) else null,
                         settings = { settings = true },
                         action = when {
@@ -526,7 +524,8 @@ fun MewseumApp(model: MewseumModel) {
                             if (enabled) proposedGroups else emptyList(), { groupToReview = it },
                             add = { editCat = Cat(name = "") }, bottom = navigationClearance)
                         tab == GalleryTab.Albums -> AlbumList(library, model.store, { currentAlbum = it.id },
-                            openTrash = { trashOpen = true }, add = { editAlbum = Album(name = "") }, bottom = navigationClearance)
+                            openTrash = { trashOpen = true }, openStickers = { stickersView = true },
+                            add = { editAlbum = Album(name = "") }, bottom = navigationClearance)
                     }
                 }
             }
@@ -540,6 +539,7 @@ fun MewseumApp(model: MewseumModel) {
                     currentCat = null
                     similarTo = null
                     memoriesView = false
+                    stickersView = false
                     if (next != GalleryTab.Photos) filter = MediaFilter.All
                 }
             }
@@ -581,7 +581,6 @@ fun MewseumApp(model: MewseumModel) {
         close = { addMenu = false },
         choose = { addMenu = false; add() },
         scan = { addMenu = false; findCats() },
-        scanGoogle = { addMenu = false; chooseForScan() },
         capture = { addMenu = false; takePhoto() },
         restore = { addMenu = false; restoreAction() },
     )
@@ -739,33 +738,19 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, add: () -> Unit,
         if (featured.isEmpty()) item {
             Column(Modifier.padding(horizontal = 17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 WelcomeArtwork("Make it theirs.")
-                Text("Your cats, their little stories", style = MaterialTheme.typography.headlineMedium)
-                Text("Start with a favorite photo or a tiny video.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(add, Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                    Icon(Icons.Default.Add, null)
-                    Spacer(Modifier.width(7.dp))
-                    Text("Add photos & videos")
+                Button(add, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Icon(Icons.Default.Add, "Add photos and videos", Modifier.size(28.dp))
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(takePhoto) { Text("Take a photo") }
-                    TextButton(findCats) { Text("Find cats on this phone") }
-                    TextButton(restore) { Text("Bring in a backup") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    GlyphButton("📷", "Take a photo", takePhoto)
+                    GlyphButton("🐈", "Find cats on this phone", findCats)
+                    GlyphButton("📦", "Bring in a backup", restore)
                 }
             }
         }
         if (featured.isNotEmpty()) {
             item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        Text("Little moments", Modifier.mimiPerch("home-moments"),
-                            style = MaterialTheme.typography.headlineMedium)
-                    }
-                    TextButton(openMemories) { Text("See all") }
-                }
-            }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 18.dp),
+                LazyRow(Modifier.mimiPerch("home-moments"),contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(featured, key = Memory::id) { memory ->
                         val touch = remember { MutableInteractionSource() }
@@ -789,12 +774,11 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, add: () -> Unit,
                             }
                         }
                     }
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(photos, Modifier.weight(1f)) { Text("All photos") }
-                    OutlinedButton(favorites, Modifier.weight(1f)) { Text("Favorites") }
+                    item(key = "all") {
+                        Box(Modifier.height(192.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                            Orb(Icons.AutoMirrored.Filled.KeyboardArrowRight, "See all moments", openMemories)
+                        }
+                    }
                 }
             }
         }
@@ -802,18 +786,17 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, add: () -> Unit,
             Surface(Modifier.padding(horizontal = 17.dp).mimiPerch("home-organize"), shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-                Column(Modifier.fillMaxWidth().animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        when { !organizing -> "Let Mimi do the sorting"; reviewCount > 0 -> "Found some familiar faces"; else -> "Mimi’s looking through your photos" },
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    if (!organizing) {
-                        Text("Find cats, places, and words in photos. It all happens on your phone.")
-                        TextButton(enableOrganizing) { Text("Turn on smart features") }
-                    } else if (reviewCount > 0) {
-                        TextButton(reviewPets) { Text("Meet your suggested groups") }
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().animateContentSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.mimi_purr), null, Modifier.size(64.dp))
+                    Spacer(Modifier.weight(1f))
+                    when {
+                        !organizing -> Orb(Icons.Default.Star, "Turn on smart features", enableOrganizing, filled = true)
+                        reviewCount > 0 -> {
+                            Text("$reviewCount", style = MaterialTheme.typography.displaySmall)
+                            Spacer(Modifier.width(14.dp))
+                            Orb(Icons.Default.Face, "Meet your suggested groups", reviewPets, filled = true)
+                        }
+                        else -> DotLoader(size = 56.dp, grid = 5)
                     }
                 }
             }
@@ -836,17 +819,20 @@ private fun SearchStart(enabled: Boolean, hasMemories: Boolean, optIn: () -> Uni
             if (!hasMemories) {
                 EmptyLibrary("Find a little moment", "Photos appear in search after you add them to your library.")
             } else {
-                Text("Find a little moment", style = MaterialTheme.typography.headlineMedium)
+                Box(Modifier.fillMaxWidth().height(150.dp).dotGrid(), contentAlignment = Alignment.Center) {
+                    Image(painterResource(R.drawable.mimi_sunbeam), null, Modifier.size(96.dp))
+                }
                 if (enabled) {
-                    Text("Try a name, something you remember, or words from a photo.")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("In a box", "By the window", "Sleeping", "Favorites").forEach { suggestion ->
-                            SuggestionChip({ search(suggestion) }, label = { Text(suggestion) })
+                        listOf("📦" to "In a box", "🪟" to "By the window", "😴" to "Sleeping", "♥" to "Favorites").forEach { (glyph, query) ->
+                            SuggestionChip(onClick = { search(query) }, modifier = Modifier.semantics { contentDescription = query },
+                                label = { Text(glyph, style = MaterialTheme.typography.titleMedium) })
                         }
                     }
                 } else {
-                    Text("Mimi can find scenes and text right on your phone.")
-                    TextButton(optIn) { Text("Turn on smart features") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        Orb(Icons.Default.Star, "Turn on smart features", optIn, filled = true)
+                    }
                 }
             }
         }
@@ -856,7 +842,7 @@ private fun SearchStart(enabled: Boolean, hasMemories: Boolean, optIn: () -> Uni
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddPhotosSheet(
-    close: () -> Unit, choose: () -> Unit, scan: () -> Unit, scanGoogle: () -> Unit,
+    close: () -> Unit, choose: () -> Unit, scan: () -> Unit,
     capture: () -> Unit, restore: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surface) {
@@ -865,7 +851,6 @@ private fun AddPhotosSheet(
             ScreenHeading("Add to Mewseum")
             Button(choose, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Choose photos and videos") }
             GroupAction("Scan phone gallery for cats", scan)
-            GroupAction("Scan a Google Photos selection", scanGoogle)
             GroupAction("Take a photo", capture)
             GroupAction("Restore a backup", restore)
         }
@@ -879,16 +864,8 @@ private fun LibraryToolbar(filter: MediaFilter, setFilter: (MediaFilter) -> Unit
     val visible = listOf(MediaFilter.All, MediaFilter.Favorites)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            visible.forEachIndexed { index, value ->
-                SegmentedButton(onClick = { setFilter(value) },
-                    selected = filter == value || value == MediaFilter.All && filter.type != null,
-                    shape = SegmentedButtonDefaults.itemShape(index, visible.size),
-                    modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(value.label, maxLines = 1)
-                }
-            }
-        }
+        FilterPill(filter == MediaFilter.Favorites) { setFilter(if (it) MediaFilter.Favorites else MediaFilter.All) }
+        Spacer(Modifier.weight(1f))
         Box {
             FilledTonalIconButton({ options = true }, Modifier.size(48.dp)) {
                 Icon(Icons.Default.MoreVert, "Library options")
@@ -1112,8 +1089,18 @@ private fun CatList(library: LibrarySnapshot, store: LibraryStore, open: (Cat) -
 
 @Composable
 private fun AlbumList(library: LibrarySnapshot, store: LibraryStore, open: (Album) -> Unit,
-    openTrash: () -> Unit, add: () -> Unit, bottom: androidx.compose.ui.unit.Dp) {
+    openTrash: () -> Unit, openStickers: () -> Unit, add: () -> Unit, bottom: androidx.compose.ui.unit.Dp) {
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottom), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                UtilityTile("Stickers", Modifier.weight(1.6f), openStickers) { StickerFan(library.stickers, store) }
+                UtilityTile("Recently deleted", Modifier.weight(1f), openTrash) {
+                    Box(Modifier.fillMaxSize().dotGrid(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Delete, null, Modifier.size(34.dp))
+                    }
+                }
+            }
+        }
         if (library.albums.isEmpty()) item {
             EmptyLibrary("Room for a collection", "Make a little album for your favorite memories.",
                 art = R.drawable.mimi_celebrate) { Button(add) { Text("New album") } }
@@ -1123,7 +1110,103 @@ private fun AlbumList(library: LibrarySnapshot, store: LibraryStore, open: (Albu
             GroupRow(album.name, "${memories.size} memories${if (album.rule != null) " · Updates automatically" else ""}",
                 memories.firstOrNull(), store) { open(album) }
         }
-        item { TextButton(openTrash) { Text("Recently deleted") } }
+    }
+}
+
+/** A round glass-like button that carries a glyph and no words. */
+@Composable
+private fun Orb(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit,
+    filled: Boolean = false) {
+    val touch = remember { MutableInteractionSource() }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Surface(onClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onClick() },
+        modifier = Modifier.size(if (filled) 52.dp else 64.dp).pressScale(touch, .88f), shape = CircleShape,
+        color = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        shadowElevation = if (filled) 0.dp else 3.dp, interactionSource = touch) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(26.dp)) }
+    }
+}
+
+/** An emoji-faced secondary action: friendly, tappable and wordless. */
+@Composable
+private fun GlyphButton(glyph: String, label: String, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    Surface(onClick = onClick, modifier = Modifier.size(56.dp).pressScale(touch, .88f), shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp, interactionSource = touch) {
+        Box(Modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+            Text(glyph, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/** All photos or just favorites: two glyphs and one selector that springs between them. */
+@Composable
+private fun FilterPill(favorites: Boolean, select: (Boolean) -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val position by animateFloatAsState(if (favorites) 1f else 0f, MuseumSpring.Bouncy.spec(), label = "Filter")
+    val width = 56.dp
+    Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(4.dp)) {
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((width.toPx() * position).toInt(), 0) }
+            .size(width, 44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+        Row {
+            listOf(false to "All photos", true to "Favorites").forEach { (heart, label) ->
+                val active = favorites == heart
+                Box(Modifier.size(width, 44.dp).clip(CircleShape).selectable(active, role = Role.Tab) {
+                    if (!active) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                    select(heart)
+                }, contentAlignment = Alignment.Center) {
+                    val tint = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    if (heart) Icon(Icons.Default.Favorite, label, Modifier.size(22.dp),
+                        tint = if (active) MaterialTheme.colorScheme.tertiary else tint)
+                    else Icon(painterResource(R.drawable.ic_gallery), label, Modifier.size(22.dp), tint = tint)
+                }
+            }
+        }
+    }
+}
+
+/** A big square-ish door into a part of the museum, told with a picture rather than a label. */
+@Composable
+private fun UtilityTile(label: String, modifier: Modifier, open: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    Surface(onClick = open, modifier = modifier.height(132.dp).pressScale(touch, .95f), shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surface, interactionSource = touch) {
+        Box(Modifier.fillMaxSize().semantics { contentDescription = label }, content = content)
+    }
+}
+
+/** Cut-out stickers fan out over a transparency checkerboard and sway gently. */
+@Composable
+private fun StickerFan(stickers: List<Memory>, store: LibraryStore) {
+    val checker = MaterialTheme.colorScheme.onSurface.copy(alpha = .06f)
+    val sway by androidx.compose.animation.core.rememberInfiniteTransition(label = "Sticker sway").animateFloat(
+        -3f, 3f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(2600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse), label = "Sway")
+    Box(Modifier.fillMaxSize().drawBehind {
+        val cell = 12.dp.toPx()
+        var y = 0f
+        var row = 0
+        while (y < size.height) {
+            var x = if (row % 2 == 0) 0f else cell
+            while (x < size.width) {
+                drawRect(checker, androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Size(cell, cell))
+                x += 2 * cell
+            }
+            y += cell
+            row++
+        }
+    }, contentAlignment = Alignment.Center) {
+        if (stickers.isEmpty()) Image(painterResource(R.drawable.mimi_purr), null, Modifier.size(72.dp))
+        else {
+            val tilt = listOf(-12f, 10f, -2f)
+            val shift = listOf(-38, 38, 0)
+            stickers.take(3).forEachIndexed { index, sticker ->
+                MemoryImage(store, sticker, Modifier.size(84.dp).offset(x = shift[index].dp)
+                    .graphicsLayer { rotationZ = tilt[index] + sway * (index - 1) }, detail = true)
+            }
+        }
     }
 }
 
