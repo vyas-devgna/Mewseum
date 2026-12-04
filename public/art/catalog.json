@@ -1,0 +1,12 @@
+{
+  "kind": "generated-sample-artwork",
+  "generatedAt": "2026-12-04",
+  "photos": [
+    { "id": "sample-biscuit-window", "file": "biscuit-1.webp", "cat": "Biscuit", "title": "Window watching", "alt": "An orange-and-white cat looking toward a sunlit window", "tags": ["portrait", "window", "orange", "sunlight"] },
+    { "id": "sample-biscuit-loaf", "file": "biscuit-2.webp", "cat": "Biscuit", "title": "A very good loaf", "alt": "An orange-and-white cat loafing on a cream quilt", "tags": ["loaf", "sleepy", "cream", "orange"] },
+    { "id": "sample-biscuit-toy", "file": "biscuit-3.webp", "cat": "Biscuit", "title": "Important mouse business", "alt": "An orange-and-white cat playing with a red knitted mouse toy", "tags": ["play", "red toy", "mouse", "orange"] },
+    { "id": "sample-miso-portrait", "file": "miso-1.webp", "cat": "Miso", "title": "The little observer", "alt": "A green-eyed tabby cat sitting on a sage cushion", "tags": ["portrait", "tabby", "green eyes", "cushion"] },
+    { "id": "sample-miso-basket", "file": "miso-2.webp", "cat": "Miso", "title": "Perfectly tucked in", "alt": "A tabby cat curled asleep in a woven basket", "tags": ["sleeping", "basket", "curled", "tabby"] },
+    { "id": "sample-miso-box", "file": "miso-3.webp", "cat": "Miso", "title": "A home within a home", "alt": "A tabby cat sitting proudly in an open cardboard box", "tags": ["box", "sitting", "tabby", "cardboard"] }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "main_module": "index.mjs",
+  "compatibility_date": "2026-12-04",
+  "bindings": [
+    {
+      "type": "d1",
+      "name": "DB",
+      "database_id": "554b6a3c-fddb-4342-877b-764499c2032e"
+    },
+    {
+      "type": "ai",
+      "name": "AI"
+    },
+    {
+      "type": "plain_text",
+      "name": "AI_ENABLED",
+      "text": "true"
+    },
+    {
+      "type": "plain_text",
+      "name": "ALLOWED_ORIGINS",
+      "text": "https://vyas-devgna.github.io"
+    },
+    {
+      "type": "plain_text",
+      "name": "ALLOW_LOCALHOST",
+      "text": "true"
+    }
+  ],
+  "keep_bindings": [
+    "secret_text"
+  ],
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 0.1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  }
+}
