@@ -2,15 +2,21 @@
     <string name="app_name">Mewseum</string>
     <string name="shortcut_add">Add memories</string>
     <string name="shortcut_favorites">Favorites</string>
-    <string name="widget_open">Open Mewseum</string>
+    <string name="widget_open">Mimi</string>
     <string name="widget_name">Mimi companion</string>
     <string name="widget_pet">Pet Mimi</string>
     <string name="widget_favorite_name">Favorite photo</string>
-    <string name="widget_favorite_caption">A favorite moment</string>
+    <string name="widget_favorite_caption">♥ Favorites</string>
     <string name="widget_favorite_empty">Favorite a photo</string>
     <color name="launcher_oat">#FFE0C4</color>
     <style name="Theme.Mewseum" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FFF7ED</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+    <string name="widget_open_app">Open Mewseum</string>
+    <string name="widget_feed">Give Mimi a treat</string>
+    <string name="widget_treat_icon">🐟</string>
+    <string name="widget_shuffle">Shuffle favorite photo</string>
+    <string name="widget_sticker_name">Sticker shelf</string>
+    <string name="widget_sticker_shuffle">Shuffle sticker</string>
 </resources>

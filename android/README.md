@@ -17,6 +17,10 @@ The release task builds an unsigned APK when no key is configured. To use an exi
 `MEWSEUM_KEYSTORE`, `MEWSEUM_KEYSTORE_PASSWORD`, `MEWSEUM_KEY_ALIAS`, and `MEWSEUM_KEY_PASSWORD`
 through the environment or Gradle user properties outside this repository.
 
+## Appearance
+
+Mewseum opens in light mode. Choose Dark or System in Settings. The floating navigation frosts the artwork that scrolls behind it and uses a translucent finish on older Android versions. Mimi follows tabs and finger movement and responds to taps and double-taps. Touch and hold her to pick her up. Drop her on a photo, card, row, or heading, and she sits on its top edge and moves with it as you scroll. A soft ledge marks where she will land. She dozes off after about 14 seconds without a touch, or about 8 seconds late at night. Reduced motion keeps her seated. Settings can hide Mimi entirely. See the [interface rationale](DESIGN.md).
+
 ## Design catalog
 
 Open the catalog on a device with the debug build:
@@ -52,11 +56,15 @@ Smart features start on for a new museum. Turn them off at any time in Settings.
 | [DINOv2 Small Q8](https://huggingface.co/Xenova/dinov2-small/tree/c2bb04a51fab207c420665f1946016107bffc701) | Describes cropped cats for suggested groups and matching to confirmed profiles. |
 | [Bundled ML Kit Latin text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) | Makes text visible in photos searchable. |
 
-Cat groups are suggestions. Select the correct photos and name a new profile or add matches to an existing one. Models and indexes do not enter backups. Automatically processed video content is limited to its poster frame.
+Search combines names, captions, tags, and text found in photos with visual matches. A date, named cat, favorite, or video filter also applies to visual matches. Cat groups are suggestions. Select the correct photos and name a new profile or add matches to an existing one. Models and indexes do not enter backups. Automatically processed video content is limited to its poster frame.
 
 ## Artwork
 
 The Android welcome illustration, Mimi poses and launcher art are bundled locally. Mimi has a transparent idle GIF, a still alternative and a touch reaction. The widget shows static Mimi art. See [art provenance](art/PROVENANCE.md) for the generation and encoding details.
+
+## Library timeline
+
+The timeline has Days, Months, and Years. Pinch to change the number of columns or choose a view from Library options. Switch between All and Favorites without leaving the timeline. Add opens Android’s photo picker, camera, local cat scan, or backup restore.
 
 ## Full-screen viewer
 

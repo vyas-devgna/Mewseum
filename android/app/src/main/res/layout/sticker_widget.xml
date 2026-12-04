@@ -1,0 +1,4 @@
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sticker_widget_image" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:contentDescription="@string/widget_sticker_shuffle" android:scaleType="fitCenter"
+    android:padding="5dp" android:src="@drawable/mimi_widget_purr"/>

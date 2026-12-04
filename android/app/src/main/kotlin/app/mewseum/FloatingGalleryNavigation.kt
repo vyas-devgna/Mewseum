@@ -1,15 +1,23 @@
 package app.mewseum
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
+import app.mewseum.core.design.MuseumSpring
+import app.mewseum.core.design.pressScale
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,111 +31,79 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.delay
-
-private enum class MimiMotion(val frames: IntArray, val beat: LongArray, val repeats: Boolean = true) {
-    Walk(intArrayOf(R.drawable.nav_mimi_walk_1, R.drawable.nav_mimi_walk_2,
-        R.drawable.nav_mimi_walk_3, R.drawable.nav_mimi_walk_4), longArrayOf(90, 90, 90, 90)),
-    Idle(intArrayOf(R.drawable.nav_mimi_idle_1, R.drawable.nav_mimi_idle_2, R.drawable.nav_mimi_idle_3,
-        R.drawable.nav_mimi_idle_2, R.drawable.nav_mimi_idle_4), longArrayOf(2060, 80, 140, 80, 110)),
-    Sleep(intArrayOf(R.drawable.nav_mimi_sleep_1, R.drawable.nav_mimi_sleep_2, R.drawable.nav_mimi_sleep_3,
-        R.drawable.nav_mimi_sleep_4, R.drawable.nav_mimi_sleep_3, R.drawable.nav_mimi_sleep_2),
-        longArrayOf(500, 350, 350, 500, 350, 350)),
-    Wave(intArrayOf(R.drawable.nav_mimi_wave_1, R.drawable.nav_mimi_wave_2, R.drawable.nav_mimi_wave_3,
-        R.drawable.nav_mimi_wave_4, R.drawable.nav_mimi_wave_2), longArrayOf(80, 100, 260, 130, 100), false),
-}
+import app.mewseum.core.design.SmoothCornerShape
+import app.mewseum.core.design.frostedSurface
+import dev.chrisbanes.haze.HazeState
 
 @Composable
-internal fun FloatingGalleryNavigation(active: GalleryTab, quiet: Boolean, select: (GalleryTab) -> Unit) {
+internal fun FloatingGalleryNavigation(
+    active: GalleryTab,
+    quiet: Boolean,
+    modifier: Modifier = Modifier,
+    background: HazeState? = null,
+    showMimi: Boolean = true,
+    placement: MimiPlacement = remember { MimiPlacement() },
+    select: (GalleryTab) -> Unit,
+) {
     val tabs = remember { listOf(GalleryTab.Photos, GalleryTab.Home, GalleryTab.Cats, GalleryTab.Albums) }
-    val normalText = LocalDensity.current.fontScale < 1.5f
-    val index = tabs.indexOf(active).takeIf { it >= 0 } ?: tabs.lastIndex
-    val position = remember { Animatable(index.toFloat()) }
-    var motion by remember { mutableStateOf(false) }
-    var walking by remember { mutableStateOf(false) }
-    var facingLeft by remember { mutableStateOf(false) }
-    var frame by remember { mutableIntStateOf(0) }
-    var interaction by remember { mutableIntStateOf(0) }
-    var waving by remember { mutableStateOf(false) }
-    var sleeping by remember { mutableStateOf(false) }
-    val animate = motion && !quiet
+    val density = LocalDensity.current
+    val normalText = density.fontScale < 1.5f
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val mimi = placement.motion
     val haptics = LocalHapticFeedback.current
-    val lift by animateFloatAsState(if (waving && animate) 1.17f else 1f,
-        spring(dampingRatio = .48f, stiffness = 250f), label = "Mimi jumps")
+    var motionEnabled by remember { mutableStateOf(false) }
+    val animate = showMimi && motionEnabled && !quiet
     LifecycleResumeEffect(Unit) {
-        motion = ValueAnimator.areAnimatorsEnabled()
-        onPauseOrDispose { motion = false }
-    }
-    LaunchedEffect(index, animate) {
-        if (!animate) {
-            position.snapTo(index.toFloat())
-            walking = false
-        } else if (position.value != index.toFloat()) {
-            facingLeft = index < position.value
-            walking = true
-            sleeping = false
-            try {
-                position.animateTo(index.toFloat(), tween(320 + 70 * kotlin.math.abs(index - position.value).toInt(),
-                    easing = FastOutSlowInEasing))
-            } finally {
-                walking = false
-            }
-        }
-    }
-    LaunchedEffect(interaction, animate) {
-        if (interaction == 0 || !animate) return@LaunchedEffect
-        sleeping = false
-        waving = true
-        try {
-            delay(MimiMotion.Wave.beat.sum())
-        } finally {
-            waving = false
-        }
-    }
-    LaunchedEffect(interaction, walking, waving, animate) {
-        sleeping = false
-        if (!walking && !waving && animate) {
-            delay(20_000)
-            sleeping = true
-        }
-    }
-    val state = when {
-        walking -> MimiMotion.Walk
-        waving -> MimiMotion.Wave
-        sleeping -> MimiMotion.Sleep
-        else -> MimiMotion.Idle
-    }
-    LaunchedEffect(state, animate) {
-        frame = 0
-        if (!animate) return@LaunchedEffect
-        do {
-            for (i in state.frames.indices) {
-                frame = i
-                delay(state.beat[i])
-            }
-        } while (state.repeats)
+        motionEnabled = ValueAnimator.areAnimatorsEnabled()
+        onPauseOrDispose { motionEnabled = false }
     }
 
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = 548.dp).fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
             BoxWithConstraints(Modifier.weight(1f)) {
-                val showTabLabels = normalText && maxWidth >= 268.dp
-                val capsule = RoundedCornerShape(30.dp)
+                val showTabLabels = normalText && maxWidth >= 252.dp * density.fontScale.coerceAtLeast(1f)
+                val capsule = SmoothCornerShape(28.dp)
                 val width = maxWidth / tabs.size
-                Surface(
-                    Modifier.fillMaxWidth().padding(top = 29.dp), capsule, color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 4.dp,
-                ) {
+                val tabWidth = with(density) { width.toPx() }.coerceAtLeast(1f)
+                val glassTop = if (showMimi) 52.dp else 0.dp
+                val follow = if (!animate) Modifier else Modifier.pointerInput(rtl, tabWidth) {
+                    fun slotAt(x: Float): Float = (if (rtl) size.width - x else x) / tabWidth - .5f
+                    detectHorizontalDragGestures(
+                        onDragStart = { placement.chase(slotAt(it.x)) },
+                        onDragEnd = mimi::finishChase,
+                        onDragCancel = mimi::finishChase,
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            placement.chase(slotAt(change.position.x))
+                        },
+                    )
+                }
+                Box(Modifier.fillMaxWidth().padding(top = glassTop).onGloballyPositioned {
+                    placement.rail = it.boundsInRoot()
+                }.frostedSurface(capsule, background).then(follow)) {
+                    // One selection pill slides between tabs instead of each tab fading on its own.
+                    val activeIndex = tabs.indexOf(active)
+                    val pill by animateFloatAsState(activeIndex.coerceAtLeast(0).toFloat(),
+                        MuseumSpring.Bouncy.spec(), label = "Tab pill")
+                    val pillAlpha by animateFloatAsState(if (activeIndex >= 0) 1f else 0f, label = "Tab pill alpha")
+                    val slot = width - 8.dp / tabs.size
+                    Box(Modifier.matchParentSize().padding(4.dp)) {
+                        Box(Modifier.offset { IntOffset((slot.toPx() * pill).roundToInt(), 0) }.width(slot).fillMaxHeight()
+                            .graphicsLayer { alpha = pillAlpha }.clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer))
+                    }
                     Row(Modifier.fillMaxWidth().padding(4.dp)) {
                         tabs.forEach { tab ->
                             val isActive = active == tab
@@ -135,46 +111,45 @@ internal fun FloatingGalleryNavigation(active: GalleryTab, quiet: Boolean, selec
                                 if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 label = "Tab icon",
                             )
-                            val panel by animateColorAsState(
-                                if (isActive) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                                label = "Tab selection",
-                            )
+                            val pop by animateFloatAsState(if (isActive) 1.14f else 1f, MuseumSpring.Bouncy.spec(), label = "Tab pop")
+                            val touch = remember { MutableInteractionSource() }
                             Column(
                                 Modifier.weight(1f).heightIn(min = 49.dp).clip(RoundedCornerShape(24.dp))
-                                    .background(panel).selectable(isActive, role = Role.Tab, onClick = { select(tab) })
+                                    .selectable(isActive, touch, indication = null, role = Role.Tab, onClick = {
+                                        if (!isActive) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        select(tab)
+                                    })
+                                    .pressScale(touch, .9f)
                                     .padding(horizontal = 2.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 val asset = tab.artwork
-                                val description = if (showTabLabels) null else tab.label
-                                if (asset == null) Icon(Icons.Default.Star, description, Modifier.size(21.dp), tint = tint)
-                                else Icon(painterResource(asset), description, Modifier.size(21.dp), tint = tint)
-                                if (showTabLabels) Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                val icon = Modifier.size(22.dp).graphicsLayer {
+                                    val land = isActive && showMimi && mimi.frame.pose == MimiPose.Land
+                                    scaleX = pop * (if (land) 1.08f else 1f)
+                                    scaleY = pop * (if (land) .9f else 1f)
+                                }
+                                if (asset == null) Icon(Icons.Default.Star, tab.label, icon, tint = tint)
+                                else Icon(painterResource(asset), tab.label, icon, tint = tint)
+                                // Icons carry the bar; only the current place is named.
+                                AnimatedVisibility(showTabLabels && isActive,
+                                    enter = expandVertically(MuseumSpring.Snappy.spec()) + fadeIn(),
+                                    exit = shrinkVertically(MuseumSpring.Snappy.spec()) + fadeOut()) {
+                                    Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                        modifier = Modifier.clearAndSetSemantics {})
+                                }
                             }
                         }
                     }
                 }
-                val sprite = if (!animate) R.drawable.nav_mimi_idle_1 else state.frames[frame.coerceIn(state.frames.indices)]
-                Box(Modifier.offset(x = width * (position.value + .5f) - 24.dp, y = (-8).dp)
-                    .size(48.dp).zIndex(1f).clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Pet Mimi") {
-                        interaction++
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    }, contentAlignment = Alignment.Center) {
-                    Image(painterResource(sprite), "Mimi",
-                        Modifier.size(41.dp, 36.dp).graphicsLayer {
-                            scaleX = if (walking && facingLeft) -lift else lift
-                            scaleY = lift
-                            translationY = if (waving) -(lift - 1f) * size.height else 0f
-                        })
-                }
             }
             val searching = active == GalleryTab.Search
-            Surface(shape = androidx.compose.foundation.shape.CircleShape,
-                color = if (searching) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                contentColor = if (searching) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 4.dp) {
+            val searchShape = androidx.compose.foundation.shape.CircleShape
+            Surface(modifier = Modifier.frostedSurface(searchShape, background), shape = searchShape,
+                color = if (searching) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .75f)
+                    else androidx.compose.ui.graphics.Color.Transparent,
+                contentColor = if (searching) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
                 Box(Modifier.size(56.dp).selectable(searching, role = Role.Tab, onClick = { select(GalleryTab.Search) }),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Search, GalleryTab.Search.label, Modifier.size(24.dp))

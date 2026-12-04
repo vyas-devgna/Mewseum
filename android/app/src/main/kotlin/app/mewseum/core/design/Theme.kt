@@ -115,17 +115,30 @@ internal val wordmark = TextStyle(
     fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Black, letterSpacing = (-.6).sp,
 )
 
-private fun type(size: Int, height: Int, weight: FontWeight, tracking: Double = 0.0) =
-    TextStyle(fontFamily = inter, fontSize = size.sp, lineHeight = height.sp,
+// Rounded Nunito carries the museum's voice in headings; Inter keeps captions and controls crisp.
+private val rounded = FontFamily(
+    Font(R.font.nunito, weight = FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.nunito, weight = FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+    Font(R.font.nunito, weight = FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900))),
+)
+
+private fun type(size: Int, height: Int, weight: FontWeight, tracking: Double = 0.0, family: FontFamily = inter) =
+    TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = height.sp,
         fontWeight = weight, letterSpacing = tracking.sp)
+
+private fun display(size: Int, height: Int, weight: FontWeight, tracking: Double) =
+    type(size, height, weight, tracking, rounded)
 
 internal val museumType = with(FontWeight) {
     Typography(
-        displayLarge = type(34, 41, Bold), displayMedium = type(34, 41, Bold), displaySmall = type(34, 41, Bold),
-        headlineLarge = type(34, 41, Bold), headlineMedium = type(28, 34, Bold), headlineSmall = type(20, 25, SemiBold),
-        titleLarge = type(22, 28, Bold), titleMedium = type(17, 22, SemiBold, -.25), titleSmall = type(16, 21, SemiBold, -.2),
-        bodyLarge = type(17, 22, Normal, -.25), bodyMedium = type(15, 20, Normal, -.2), bodySmall = type(13, 18, Normal, -.15),
-        labelLarge = type(16, 21, SemiBold, -.2), labelMedium = type(12, 16, Normal, -.1), labelSmall = type(11, 13, Normal, -.05),
+        displayLarge = display(48, 52, Black, -1.4), displayMedium = display(40, 44, Black, -1.1),
+        displaySmall = display(34, 38, ExtraBold, -.8),
+        headlineLarge = display(32, 36, ExtraBold, -.7), headlineMedium = display(27, 31, ExtraBold, -.5),
+        headlineSmall = display(22, 26, ExtraBold, -.3),
+        titleLarge = display(21, 26, ExtraBold, -.3), titleMedium = display(17, 22, ExtraBold, -.15),
+        titleSmall = type(15, 20, SemiBold, -.15),
+        bodyLarge = type(17, 24, Normal, -.25), bodyMedium = type(15, 21, Normal, -.15), bodySmall = type(13, 18, Normal, -.05),
+        labelLarge = type(15, 20, SemiBold, -.1), labelMedium = type(12, 16, SemiBold, .1), labelSmall = type(11, 13, SemiBold, .3),
     )
 }
 

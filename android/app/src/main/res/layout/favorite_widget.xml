@@ -1,25 +1,16 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/favorite_widget"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
-    android:padding="6dp">
-    <ImageView
-        android:id="@+id/favorite_widget_photo"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:contentDescription="@string/widget_favorite_name"
-        android:scaleType="centerCrop"
-        android:src="@drawable/mimi_still"/>
-    <TextView
-        android:id="@+id/favorite_widget_title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="#DE30211F"
-        android:gravity="center"
-        android:padding="7dp"
-        android:text="@string/widget_favorite_caption"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp"/>
+    android:id="@+id/favorite_widget" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_panel" android:clipToOutline="true">
+    <ImageView android:id="@+id/favorite_widget_photo"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:src="@drawable/mimi_sunbeam"/>
+    <TextView android:id="@+id/favorite_widget_title"
+        android:layout_gravity="bottom|start" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_margin="8dp" android:maxLines="1" android:background="@drawable/widget_chip"
+        android:fontFamily="sans-serif-medium" android:gravity="center" android:paddingHorizontal="10dp" android:paddingVertical="6dp"
+        android:text="@string/widget_favorite_caption" android:textColor="#FFFFFF" android:textSize="12sp"/>
+    <ImageButton android:id="@+id/favorite_widget_shuffle"
+        android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="top|end"
+        android:layout_margin="4dp" android:background="@drawable/widget_chip" android:padding="14dp"
+        android:src="@drawable/ic_widget_shuffle" android:contentDescription="@string/widget_shuffle"/>
 </FrameLayout>

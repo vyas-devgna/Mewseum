@@ -10,6 +10,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.util.Size
 import androidx.compose.foundation.Image
@@ -82,12 +83,15 @@ private fun deviceMedia(context: Context, video: Boolean): List<DeviceMemory> {
 }
 
 private fun devicePreview(context: Context, media: DeviceMemory): Bitmap? {
-    if (Build.VERSION.SDK_INT >= 29) {
-        return context.contentResolver.loadThumbnail(media.uri, Size(360, 360), null)
-            .let { image ->
+    if (Build.VERSION.SDK_INT >= 29 && media.uri.pathSegments.firstOrNull() != "picker") {
+        try {
+            return context.contentResolver.loadThumbnail(media.uri, Size(360, 360), null).let { image ->
                 if (image.config != Bitmap.Config.HARDWARE) image
                 else image.copy(Bitmap.Config.ARGB_8888, false).also { image.recycle() }
             }
+        } catch (_: java.io.IOException) {
+            // Some picker providers only implement opening the original.
+        }
     }
     if (media.video) {
         val decoder = MediaMetadataRetriever()
@@ -104,14 +108,41 @@ private fun devicePreview(context: Context, media: DeviceMemory): Bitmap? {
     }
 }
 
-private suspend fun findDeviceCats(context: Context): List<DeviceMemory> = withContext(Dispatchers.IO) {
-    val candidates = buildList {
+private fun pickedMedia(context: Context, uri: Uri): DeviceMemory {
+    val resolver = context.contentResolver
+    val video = resolver.getType(uri)?.startsWith("video/") == true
+    val fallback = DeviceMemory(uri, if (video) "Video" else "Photo", 0, 0, video)
+    return resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+        ?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+                fallback.copy(title = if (name >= 0) cursor.getString(name) ?: fallback.title else fallback.title,
+                    bytes = if (size >= 0) cursor.getLong(size).coerceAtLeast(0) else 0)
+            } else fallback
+        } ?: fallback
+}
+
+private data class CatScan(val matches: List<DeviceMemory>, val unavailable: Int)
+
+private suspend fun findCats(context: Context, picked: List<Uri>): CatScan = withContext(Dispatchers.IO) {
+    var unavailable = 0
+    val candidates = if (picked.isNotEmpty()) picked.distinct().mapNotNull { uri ->
+        currentCoroutineContext().ensureActive()
+        try {
+            pickedMedia(context, uri).takeIf { it.bytes <= if (it.video) VIDEO_BYTES else PHOTO_BYTES }
+                .also { if (it == null) unavailable++ }
+        } catch (_: RuntimeException) {
+            unavailable++
+            null
+        }
+    } else buildList {
         for (video in listOf(false, true)) {
             try { addAll(deviceMedia(context, video)) } catch (_: SecurityException) { continue }
         }
     }
-    if (candidates.isEmpty()) return@withContext emptyList()
-    PetDetector(context).use { detector ->
+    if (candidates.isEmpty()) return@withContext CatScan(emptyList(), unavailable)
+    val matches = PetDetector(context).use { detector ->
         candidates.filter { media ->
             currentCoroutineContext().ensureActive()
             val preview = try {
@@ -121,50 +152,64 @@ private suspend fun findDeviceCats(context: Context): List<DeviceMemory> = withC
             } catch (_: RuntimeException) {
                 null
             }
-            if (preview == null) false else try { detector.boxes(preview).isNotEmpty() }
-            finally { preview.recycle() }
+            if (preview == null) {
+                unavailable++
+                false
+            } else try {
+                detector.boxes(preview).isNotEmpty()
+            } finally { preview.recycle() }
         }.sortedByDescending(DeviceMemory::date)
     }
+    CatScan(matches, unavailable)
 }
 
 @Composable
-internal fun GalleryScan(modifier: Modifier, back: () -> Unit, requestAccess: () -> Unit, add: (List<Uri>) -> Unit) {
+internal fun GalleryScan(
+    modifier: Modifier, cloudSelection: List<Uri>, back: () -> Unit, requestAccess: () -> Unit,
+    choosePhotos: () -> Unit, add: (List<Uri>) -> Unit,
+) {
     val context = LocalContext.current
     var scanVersion by remember { mutableIntStateOf(0) }
     var foreground by remember { mutableStateOf(false) }
     var canScan by remember { mutableStateOf(canScanDeviceGallery(context)) }
-    var selected by remember { mutableStateOf(setOf<Uri>()) }
+    val pickedSource = cloudSelection.isNotEmpty()
+    var selected by remember(cloudSelection) { mutableStateOf(setOf<Uri>()) }
     LifecycleResumeEffect(Unit) {
         canScan = canScanDeviceGallery(context)
         foreground = true
         scanVersion++
         onPauseOrDispose { foreground = false }
     }
-    val results by produceState<Result<List<DeviceMemory>>?>(null, scanVersion, canScan, foreground) {
+    val results by produceState<Result<CatScan>?>(null, scanVersion, canScan, foreground, cloudSelection) {
         value = null
-        if (!foreground || !canScan) return@produceState
+        if (!foreground || (!canScan && !pickedSource)) return@produceState
         try {
-            value = Result.success(findDeviceCats(context))
+            value = Result.success(findCats(context, cloudSelection))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             value = Result.failure(failure)
         }
     }
-    val photos = results?.getOrNull().orEmpty()
+    val scan = results?.getOrNull()
+    val photos = scan?.matches.orEmpty()
     val groups = remember(photos) {
-        photos.groupBy { YearMonth.from(Instant.ofEpochMilli(it.date).atZone(ZoneId.systemDefault())) }
+        photos.groupBy { media -> media.date.takeIf { it > 0 }?.let {
+            YearMonth.from(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+        } }
     }
     val picked = remember(selected, photos) {
         if (selected.isEmpty()) emptyList() else photos.filter { it.uri in selected }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        ScreenHeading("Find cats on this phone", Modifier.padding(horizontal = 16.dp))
+        ScreenHeading(if (pickedSource) "Cats in your selection" else "Find cats in your gallery",
+            Modifier.padding(horizontal = 16.dp))
         when {
-            !canScan -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            !canScan && !pickedSource -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Choose which photos Mewseum can look through.")
-                Button(requestAccess) { Text("Choose access") }
+                Button(requestAccess) { Text("Choose phone gallery access") }
+                TextButton(choosePhotos) { Text("Choose from Google Photos") }
             }
             results == null -> Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Mimi’s looking for your cats")
@@ -172,18 +217,27 @@ internal fun GalleryScan(modifier: Modifier, back: () -> Unit, requestAccess: ()
             }
             results?.isFailure == true -> EmptyLibrary("Couldn’t look through these photos",
                 "Try again, or choose the photos yourself.") { Button({ scanVersion++ }) { Text("Try again") } }
-            photos.isEmpty() -> EmptyLibrary("No cats spotted yet",
-                "You can choose photos yourself or let Mimi look through more of this phone.") {
-                OutlinedButton(requestAccess) { Text("Change photo access") }
+            photos.isEmpty() -> EmptyLibrary(
+                if (scan != null && scan.unavailable > 0) "No matches in the photos Mimi could open" else "No cats spotted yet",
+                if (pickedSource) "If a photo is backed up, check your connection and try again."
+                else "Choose more photos or change which ones Mimi can look through.",
+            ) {
+                if (pickedSource) OutlinedButton({ scanVersion++ }) { Text("Try again") }
+                else OutlinedButton(requestAccess) { Text("Change photo access") }
+                TextButton(choosePhotos) { Text("Choose more photos") }
             }
             else -> {
                 Text("Mewseum copies what you choose into your museum.", Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (scan != null && scan.unavailable > 0) {
+                    Text("${scan.unavailable} items couldn’t be opened or were too large.",
+                        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                }
                 LazyVerticalGrid(GridCells.Adaptive(105.dp), Modifier.weight(1f),
                     contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     groups.forEach { (month, memories) ->
-                        item(key = month.toString(), span = { GridItemSpan(maxLineSpan) }) {
+                        if (month != null) item(key = month.toString(), span = { GridItemSpan(maxLineSpan) }) {
                             Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), Modifier.padding(vertical = 8.dp),
                                 style = MaterialTheme.typography.titleMedium)
                         }
@@ -212,11 +266,15 @@ internal fun GalleryScan(modifier: Modifier, back: () -> Unit, requestAccess: ()
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val storage = Formatter.formatShortFileSize(context, importing.sumOf(DeviceMemory::bytes))
-                    Text("About $storage of space on this phone.", style = MaterialTheme.typography.bodySmall)
+                    if (importing.all { it.bytes > 0 }) {
+                        Text("About $storage of space on this phone.", style = MaterialTheme.typography.bodySmall)
+                    }
                     Button({ add(importing.map(DeviceMemory::uri)) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(if (picked.isEmpty()) "Add all" else "Add selected")
                     }
-                    TextButton(requestAccess, Modifier.align(Alignment.CenterHorizontally)) { Text("Change photo access") }
+                    TextButton(if (pickedSource) choosePhotos else requestAccess, Modifier.align(Alignment.CenterHorizontally)) {
+                        Text(if (pickedSource) "Choose more photos" else "Change photo access")
+                    }
                 }
             }
         }

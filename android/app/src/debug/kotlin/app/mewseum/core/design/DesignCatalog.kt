@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.mewseum.FloatingGalleryNavigation
+import app.mewseum.MimiPlacement
+import app.mewseum.MimiStage
 import app.mewseum.GalleryTab
 
 class DesignCatalogActivity : ComponentActivity() {
@@ -58,7 +60,11 @@ internal fun DesignCatalog(dark: Boolean, modifier: Modifier = Modifier) {
             SuggestionChip(onClick = {}, label = { Text("Window naps") })
             SelectionMark(Modifier.padding(9.dp))
         }
-        FloatingGalleryNavigation(tab, quiet = true) { tab = it }
+        val pet = remember { MimiPlacement() }
+        Box {
+            FloatingGalleryNavigation(tab, quiet = true, placement = pet) { tab = it }
+            MimiStage(pet, tab, true, true, false, false, null, {}, Modifier.matchParentSize())
+        }
         Text("Type", style = museumType.titleLarge)
         listOf("Large title" to museumType.headlineLarge, "Title 1" to museumType.headlineMedium,
             "Title 2" to museumType.titleLarge, "Title 3" to museumType.headlineSmall,

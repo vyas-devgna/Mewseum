@@ -13,6 +13,7 @@ work = "2.11.2"
 onnx = "1.32.0"
 telephoto = "0.19.0"
 coil = "3.6.3"
+haze = "2.0.1"
 
 [libraries]
 ocr = "com.google.mlkit:text-recognition:16.0.1"
@@ -35,6 +36,7 @@ work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 onnx = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnx" }
 telephoto-coil = { module = "me.saket.telephoto:zoomable-image-coil3", version.ref = "telephoto" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 junit = "junit:junit:4.13.2"
 
 [plugins]

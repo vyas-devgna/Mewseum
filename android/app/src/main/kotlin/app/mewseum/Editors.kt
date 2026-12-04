@@ -60,7 +60,7 @@ import app.mewseum.core.design.ToggleRow
 @Composable
 internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, store: LibraryStore,
     nearby: List<Memory>, autoplay: Boolean, back: () -> Unit, navigate: (Memory) -> Unit,
-    onShare: () -> Unit, onAlbum: () -> Unit, onChange: ((Memory) -> Memory) -> Unit,
+    onShare: () -> Unit, onSaveSticker: () -> Unit, onStickerPack: () -> Unit, onAlbum: () -> Unit, onChange: ((Memory) -> Memory) -> Unit,
     onSimilar: (() -> Unit)?, onEditPhoto: (Int, Boolean, Float) -> Unit,
     onStudio: (StudioTool, PhotoPoint?) -> Unit, onDelete: () -> Unit) {
     val activity = LocalActivity.current
@@ -184,7 +184,10 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
                 Box {
                     ViewerButton(Icons.Default.MoreVert, "More photo actions") { more = true }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        if (!memory.isVideo) DropdownMenuItem(
+                        if (memory.isSticker) {
+                            DropdownMenuItem(text = { Text("Save transparent PNG") }, onClick = { more = false; onSaveSticker() })
+                            DropdownMenuItem(text = { Text("Add to WhatsApp") }, onClick = { more = false; onStickerPack() })
+                        } else if (!memory.isVideo) DropdownMenuItem(
                             text = { Text("Make sticker") },
                             onClick = { more = false; subjectTool = StudioTool.Sticker },
                         )
@@ -220,7 +223,7 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally)) {
-                    ViewerButton(Icons.Default.Share, "Share", action = onShare)
+                    ViewerButton(Icons.Default.Share, if (memory.isSticker) "Share sticker" else "Share", action = onShare)
                     ViewerButton(if (memory.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                         if (memory.favorite) "Remove favorite" else "Favorite",
                         tint = if (memory.favorite) colors.error else colors.onSurface) {
@@ -547,6 +550,8 @@ internal fun PickAlbum(albums: List<Album>, dismiss: () -> Unit, select: (Album)
 internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, enabled: Boolean, autoplay: Boolean,
     export: () -> Unit, restore: () -> Unit, dismiss: () -> Unit) {
     val indexing by model.ai.indexing.collectAsStateWithLifecycle(initialValue = emptyList())
+    val appearance by model.appearance.collectAsStateWithLifecycle()
+    val showMimi by model.showMimi.collectAsStateWithLifecycle()
     LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item {
@@ -564,7 +569,21 @@ internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, e
                     GroupAction("Try sorting again", model.ai::enqueue)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                ToggleRow("Keep Mimi still", quiet, model::preferStill, Modifier.padding(horizontal = 16.dp))
+                ToggleRow("Show Mimi", showMimi, model::showMimi, Modifier.padding(horizontal = 16.dp))
+                if (showMimi) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ToggleRow("Keep Mimi still", quiet, model::preferStill, Modifier.padding(horizontal = 16.dp))
+                }
+            }
+        }
+        item {
+            InsetGroup("Appearance") {
+                FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (choice in MuseumAppearance.entries) {
+                        FilterChip(appearance == choice, { model.setAppearance(choice) }, label = { Text(choice.name) })
+                    }
+                }
             }
         }
         item {

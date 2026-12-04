@@ -7,6 +7,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -27,7 +33,9 @@ import kotlinx.coroutines.launch
 
 internal val android.content.Context.preferences by preferencesDataStore("preferences")
 internal val setupKey = booleanPreferencesKey("setup_complete")
+private val showMimiKey = booleanPreferencesKey("show_mimi")
 internal val reducedMotionKey = booleanPreferencesKey("quiet_motion")
+private val appearanceKey = stringPreferencesKey("appearance")
 private val autoplayKey = booleanPreferencesKey("autoplay_videos")
 internal val aiEnabledKey = booleanPreferencesKey("intelligence_enabled")
 
@@ -38,7 +46,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) receive(intent)
-        setContent { MewseumTheme { MewseumApp(model) } }
+        setContent {
+            val appearance by model.appearance.collectAsStateWithLifecycle()
+            val dark = when (appearance) {
+                MuseumAppearance.Light -> false
+                MuseumAppearance.Dark -> true
+                MuseumAppearance.System -> isSystemInDarkTheme()
+            }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            MewseumTheme(dark) { MewseumApp(model) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,9 +89,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+enum class MuseumAppearance { Light, Dark, System }
+
 enum class Shortcut { Add, Favorites }
 
-data class WorkStatus(val label: String, val complete: Int = 0, val total: Int = 0)
+data class WorkStatus(val label: String, val complete: Int = 0, val total: Int = 0, val importing: Boolean = false)
 
 class MewseumModel(application: Application) : AndroidViewModel(application) {
     val store = LibraryStore.get(application)
@@ -78,10 +102,15 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     val library = store.snapshots.stateIn(viewModelScope, SharingStarted.Eagerly, LibrarySnapshot())
     val setup = preferences.data.map { it[setupKey] ?: false }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val showMimi = preferences.data.map { it[showMimiKey] ?: true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val quietMotion = preferences.data.map { it[reducedMotionKey] ?: false }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val aiEnabled = preferences.data.map { it[aiEnabledKey] ?: false }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val appearance = preferences.data.map { saved ->
+        MuseumAppearance.entries.firstOrNull { it.name == saved[appearanceKey] } ?: MuseumAppearance.Light
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MuseumAppearance.Light)
     val autoplay = preferences.data.map { it[autoplayKey] ?: true }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val work = MutableStateFlow<WorkStatus?>(null)
@@ -97,8 +126,8 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     init {
         edit { ai.prepare() }
         viewModelScope.launch {
-            library.map { it.photos.firstOrNull(Memory::favorite) }.distinctUntilChanged().collect {
-                runCatching { FavoriteWidget.refresh(application, it) }
+            library.map { snapshot -> snapshot.photos.filter { it.favorite || it.isSticker } }.distinctUntilChanged().collect {
+                runCatching { refreshPhotoWidgets(application, it) }
             }
         }
     }
@@ -111,7 +140,13 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         if (preferences.data.first()[aiEnabledKey] == true) ai.enqueue()
     }
 
+    fun showMimi(visible: Boolean) = edit { preferences.edit { it[showMimiKey] = visible } }
+
     fun preferStill(still: Boolean) = edit { preferences.edit { it[reducedMotionKey] = still } }
+
+    fun setAppearance(appearance: MuseumAppearance) = edit {
+        preferences.edit { it[appearanceKey] = appearance.name }
+    }
 
     fun setAutoplay(enabled: Boolean) = edit { preferences.edit { it[autoplayKey] = enabled } }
 
@@ -120,20 +155,20 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         if (enabled) ai.enqueue() else ai.pause()
     }
 
-    fun import(uris: List<Uri>, finished: () -> Unit = {}) = runWork("Adding memories", finished) {
+    fun import(uris: List<Uri>, finished: () -> Unit = {}) = runWork("Adding memories", finished, importing = true) {
         report(store.import(uris) { complete, total ->
-            work.value = WorkStatus("Adding memories", complete, total)
+            work.value = WorkStatus("Adding memories", complete, total, importing = true)
         })
         if (aiEnabled.value) ai.enqueue()
     }
 
-    fun importGalleryMatches(uris: List<Uri>) = runWork("Adding your cats’ photos") {
+    fun importGalleryMatches(uris: List<Uri>) = runWork("Adding your cats’ photos", importing = true) {
         var added = 0
         var duplicates = 0
         val failures = mutableListOf<String>()
         for ((batchIndex, batch) in uris.chunked(IMPORT_LIMIT).withIndex()) {
             val result = store.import(batch) { complete, _ ->
-                work.value = WorkStatus("Adding your cats’ photos", batchIndex * IMPORT_LIMIT + complete, uris.size)
+                work.value = WorkStatus("Adding your cats’ photos", batchIndex * IMPORT_LIMIT + complete, uris.size, importing = true)
             }
             added += result.imported
             duplicates += result.duplicates
@@ -179,14 +214,14 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun runWork(label: String, finished: () -> Unit = {}, block: suspend () -> Unit) {
+    private fun runWork(label: String, finished: () -> Unit = {}, importing: Boolean = false, block: suspend () -> Unit) {
         if (active?.isActive == true) {
             notice.value = "Finish the current library task first."
             finished()
             return
         }
         active = viewModelScope.launch {
-            work.value = WorkStatus(label)
+            work.value = WorkStatus(label, importing = importing)
             try {
                 block()
             } catch (cancelled: CancellationException) {

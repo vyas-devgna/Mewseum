@@ -33,6 +33,28 @@ class LibraryTest {
             today = LocalDate.of(2026, 12, 4)).isEmpty())
     }
 
+    @Test fun visualCandidatesKeepTheSameCatDateAndVideoConstraints() {
+        val mimi = Cat(id = "mimi", name = "Mimi")
+        val base = memory("clip", cats = listOf(mimi.id), favorite = true).copy(
+            mediaType = "video", capturedAt = "2026-11-30T10:00:00Z")
+        val query = parseMuseumQuery(listOf(mimi), "favorite Mimi videos last week in a box",
+            today = LocalDate.of(2026, 12, 10))
+        assertTrue(query.accepts(base))
+        assertFalse(query.accepts(base.copy(catIds = emptyList())))
+        assertFalse(query.accepts(base.copy(favorite = false)))
+        assertFalse(query.accepts(base.copy(mediaType = "image")))
+        assertFalse(query.accepts(base.copy(capturedAt = "2026-12-08T10:00:00Z")))
+        assertEquals("in a box", query.visualText)
+    }
+
+    @Test fun rankFusionBoostsAgreementAndKeepsOnlyOneCopy() {
+        val text = memory("text")
+        val visual = memory("visual")
+        val both = memory("both")
+        assertEquals(listOf(both, text, visual),
+            fuseMuseumSearch(listOf(text, both), listOf(visual, both)))
+    }
+
     @Test fun failingCopyStopsBeforeWritingBeyondTheLimit() {
         runBlocking {
             val output = ByteArrayOutputStream()

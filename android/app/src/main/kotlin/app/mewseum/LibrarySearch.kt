@@ -40,12 +40,32 @@ fun matchesAlbum(album: Album, memory: Memory): Boolean {
         rule.tags.all { tagWords.containsAll(words(it)) }
 }
 
-fun searchMemories(
-    library: LibrarySnapshot, query: String, filter: LibraryFilter = LibraryFilter(),
-    today: LocalDate = LocalDate.now(),
-): List<Memory> {
+internal data class MuseumQuery(
+    val cats: Set<String>,
+    val favoritesOnly: Boolean,
+    val mediaType: String?,
+    val year: Int?,
+    val month: Int?,
+    val dateRange: ClosedRange<LocalDate>?,
+    val terms: Set<String>,
+    val visualText: String?,
+) {
+    fun accepts(photo: Memory): Boolean {
+        if (favoritesOnly && !photo.favorite || mediaType != null && photo.mediaType != mediaType) return false
+        if (!photo.catIds.containsAll(cats)) return false
+        if (year == null && month == null && dateRange == null) return true
+        val date = runCatching { LocalDate.parse((photo.capturedAt ?: photo.importedAt).take(10)) }.getOrNull()
+            ?: return false
+        return (year == null || date.year == year) && (month == null || date.monthValue == month) &&
+            (dateRange == null || date in dateRange)
+    }
+}
+
+internal fun parseMuseumQuery(
+    cats: List<Cat>, query: String, filter: LibraryFilter = LibraryFilter(), today: LocalDate = LocalDate.now(),
+): MuseumQuery {
     var phrase = " ${normalized(query)} "
-    val matchingCats = library.cats.filter { cat ->
+    val matchingCats = cats.filter { cat ->
         (listOfNotNull(cat.name, cat.nickname) + cat.aliases).any {
             normalized(it).isNotEmpty() && " ${normalized(it)} " in phrase
         }
@@ -63,29 +83,45 @@ fun searchMemories(
         }
         phrase = phrase.replace(" last $monthName ", " ").replace(" $monthName ", " ")
     }
-    val day = when {
-        " yesterday " in phrase -> today.minusDays(1)
-        " today " in phrase -> today
-        else -> null
-    }
+    val periods = mapOf(
+        "yesterday" to today.minusDays(1).let { it..it },
+        "today" to today..today,
+        "last week" to today.with(java.time.DayOfWeek.MONDAY).let { it.minusWeeks(1)..it.minusDays(1) },
+        "last month" to today.withDayOfMonth(1).let { it.minusMonths(1)..it.minusDays(1) },
+        "this month" to today.withDayOfMonth(1)..today,
+        "last year" to today.withDayOfYear(1).let { it.minusYears(1)..it.minusDays(1) },
+    )
+    val period = periods.keys.firstOrNull { " $it " in phrase }
+    if (period != null) phrase = phrase.replace(" $period ", " ")
     val tokens = words(phrase)
     val favoritesOnly = filter.favorites || "favorite" in tokens
-    val terms = tokens.filterNot { it in stopWords || it in setOf("favorite", "today", "yesterday") }.toSet()
+    val mediaType = filter.type ?: when {
+        tokens.any { it in setOf("video", "videos", "clip", "clips") } -> "video"
+        listOf("only photos", "just photos", "still photos").any { " $it " in phrase } -> "image"
+        else -> null
+    }
+    val qualifiers = setOf("favorite", "video", "videos", "clip", "clips", "only", "just", "still")
+    val terms = tokens.filterNot { it in stopWords || it in qualifiers }.toSet()
+    val visualText = if (terms.isEmpty()) null else tokens.filterNot { it in qualifiers }.joinToString(" ")
+    return MuseumQuery(matchingCats.map(Cat::id).toSet(), favoritesOnly, mediaType, year, month?.value,
+        period?.let(periods::get), terms, visualText)
+}
+
+fun searchMemories(
+    library: LibrarySnapshot, query: String, filter: LibraryFilter = LibraryFilter(), today: LocalDate = LocalDate.now(),
+): List<Memory> = searchMemories(library, parseMuseumQuery(library.cats, query, filter, today))
+
+internal fun searchMemories(library: LibrarySnapshot, query: MuseumQuery): List<Memory> {
     val catsById = library.cats.associateBy(Cat::id)
     return library.photos.mapNotNull { photo ->
-        if (favoritesOnly && !photo.favorite || filter.type != null && photo.mediaType != filter.type) return@mapNotNull null
-        if (matchingCats.any { it.id !in photo.catIds }) return@mapNotNull null
-        val date = (photo.capturedAt ?: photo.importedAt).take(10)
-        if (year != null && date.take(4).toIntOrNull() != year) return@mapNotNull null
-        if (month != null && date.drop(5).take(2).toIntOrNull() != month.value) return@mapNotNull null
-        if (day != null && day.toString() != date) return@mapNotNull null
+        if (!query.accepts(photo)) return@mapNotNull null
         val labels = words((photo.visibleTags() + photo.catIds.mapNotNull(catsById::get).flatMap {
             listOfNotNull("cat", it.name, it.nickname) + it.aliases
         }).joinToString(" ")).toSet()
         val caption = words(photo.caption).toSet()
         val other = words(listOfNotNull(photo.fileName, photo.ocrText, photo.sourceUrl, photo.analysis?.description)
             .joinToString(" ")).toSet()
-        val score = terms.sumOf { term ->
+        val score = query.terms.sumOf { term ->
             val weight: Int = when {
                 term in labels -> 5
                 term in caption -> 4
@@ -98,4 +134,12 @@ fun searchMemories(
         photo to score
     }.sortedWith(compareByDescending<Pair<Memory, Int>> { it.second }.thenByDescending { it.first.importedAt })
         .map { it.first }
+}
+
+
+internal fun fuseMuseumSearch(literal: List<Memory>, visual: List<Memory>): List<Memory> {
+    val ranks = mutableMapOf<String, Double>()
+    literal.forEachIndexed { index, photo -> ranks[photo.id] = 1.2 / (20 + index) }
+    visual.forEachIndexed { index, photo -> ranks[photo.id] = (ranks[photo.id] ?: 0.0) + 1.0 / (20 + index) }
+    return (literal + visual).distinctBy(Memory::id).sortedByDescending { ranks.getValue(it.id) }
 }

@@ -27,7 +27,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
 
-private const val PACK_VERSION = "studio-clip-ssd-dino-1"
+private const val PACK_VERSION = "studio-clip-ssd-dino-2"
 private const val INDEX_WORK = "mewseum-index"
 private const val OLD_DOWNLOAD = "mewseum-model"
 private const val EDGE = 224
@@ -63,6 +63,7 @@ class Intelligence(private val context: Context) {
     private val tokenizer by lazy {
         ClipTokenizer(context.assets.open("models/tokenizer.json").bufferedReader().use { it.readText() })
     }
+    private val queries = android.util.LruCache<String, FloatArray>(24)
     val indexing = jobs.getWorkInfosForUniqueWorkFlow(INDEX_WORK)
 
     private suspend fun enabled(): Boolean = context.preferences.data.first()[aiEnabledKey] == true
@@ -124,7 +125,7 @@ class Intelligence(private val context: Context) {
                                 store.db.withTransaction {
                                     val latest = store.dao.photo(memory.id) ?: return@withTransaction
                                     store.dao.putVector(VectorRow(memory.id, PACK_VERSION, vectorBytes(vector)))
-                                    store.dao.putPetSightings(detected)
+                                    if (!store.dao.hasPetSightings(memory.id)) store.dao.putPetSightings(detected)
                                     val review = suggestions.filter { it !in latest.tags && it !in latest.rejectedTags }
                                     store.dao.updatePhoto(latest.copy(ocrText = latest.ocrText?.takeIf(String::isNotBlank) ?: text,
                                         suggestedTags = review, analysis = Observation(
@@ -151,7 +152,12 @@ class Intelligence(private val context: Context) {
             if (!enabled() || query.isBlank()) return@withLock emptyList()
             val rows = store.dao.vectors(PACK_VERSION).filter { it.embedding.size == EMBEDDING * Float.SIZE_BYTES }
             if (rows.isEmpty()) return@withLock emptyList()
-            val queryVector = ClipEngine(context, tokenizer).use { it.text(listOf(query)).first() }
+            val phrase = query.trim().lowercase(java.util.Locale.ROOT)
+            val queryVector = queries.get(phrase) ?: ClipEngine(context, tokenizer).use { engine ->
+                val (words, description) = engine.text(listOf(phrase, "a photo of $phrase"))
+                normalizedVector(FloatArray(EMBEDDING) { i -> (words[i] + description[i]) * .5f })
+                    .also { queries.put(phrase, it) }
+            }
             rows.map { it.memoryId to similarity(queryVector, vectorValues(it.embedding)) }
                 .filter { it.second >= 0.21f }.sortedByDescending { it.second }.take(32).map { it.first }
         }
@@ -254,12 +260,31 @@ private class ClipEngine(context: Context, private val tokenizer: ClipTokenizer)
         val side = minOf(bitmap.width, bitmap.height)
         val crop = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
         return try {
-            pictureTensor(crop, sceneMean, sceneDeviation).use { pixels ->
-                run(listOf("a cat"), pixels, "image_embeds").first()
-            }
+            val center = embed(crop)
+            if (maxOf(bitmap.width, bitmap.height) < side * 1.35f) return center
+            // A second view keeps subjects near the edge of tall and wide photos searchable.
+            val padded = letterbox(bitmap)
+            val whole = try { embed(padded) } finally { padded.recycle() }
+            normalizedVector(FloatArray(EMBEDDING) { i -> center[i] * .4f + whole[i] * .6f })
         } finally {
             if (crop !== bitmap) crop.recycle()
         }
+    }
+
+    // Pads instead of squashing so cats keep their proportions in the whole-photo view.
+    private fun letterbox(bitmap: Bitmap): Bitmap {
+        val edge = maxOf(bitmap.width, bitmap.height)
+        return Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888).also { square ->
+            android.graphics.Canvas(square).apply {
+                drawColor(android.graphics.Color.rgb(124, 116, 104))
+                drawBitmap(bitmap, (edge - bitmap.width) / 2f, (edge - bitmap.height) / 2f,
+                    android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            }
+        }
+    }
+
+    private fun embed(bitmap: Bitmap) = pictureTensor(bitmap, sceneMean, sceneDeviation).use { pixels ->
+        run(listOf("a cat"), pixels, "image_embeds").first()
     }
 
     private fun run(phrases: List<String>, pixels: OnnxTensor, output: String): List<FloatArray> {
