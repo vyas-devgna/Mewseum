@@ -2,6 +2,12 @@ package app.mewseum
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.ImageDecoder
 import androidx.exifinterface.media.ExifInterface
 import android.media.MediaMetadataRetriever
@@ -195,7 +201,7 @@ class LibraryStore private constructor(val context: Context) {
         check(originals.isDirectory || originals.mkdirs()) { "Couldn’t open original storage." }
         check(stage.isDirectory || stage.mkdirs()) { "Couldn’t open temporary storage." }
         stage.listFiles()?.forEach { it.deleteRecursively() }
-        val expected = dao.photos().map { fileFor(it).name }.toHashSet()
+        val expected = dao.ownedPhotos().map { fileFor(it).name }.toHashSet()
         originals.listFiles()?.forEach { if (it.name !in expected) it.delete() }
         reconciled = true
     }
@@ -223,7 +229,9 @@ class LibraryStore private constructor(val context: Context) {
                                 temporary.outputStream().use { source.copyBounded(it, VIDEO_BYTES, hash) }
                             }
                             val fingerprint = hash.digest().hexString()
-                            if (dao.byHash(fingerprint) != null) {
+                            val duplicate = dao.byHash(fingerprint)
+                            if (duplicate != null) {
+                                dao.removeTrash(duplicate.id)
                                 duplicates++
                             } else {
                                 val info = inspectMedia(temporary)
@@ -294,6 +302,114 @@ class LibraryStore private constructor(val context: Context) {
         dao.updatePhoto(change(original).copy(updatedAt = stamp()))
     }
 
+    suspend fun createEditedCopy(memory: Memory, turns: Int, square: Boolean, brightness: Float): Memory =
+        withContext(Dispatchers.IO) {
+            require(!memory.isVideo)
+            val source = requireNotNull(decodedPreview(memory, 2560))
+            val side = minOf(source.width, source.height)
+            val rotated = try {
+                val rotation = Matrix().apply { postRotate((turns % 4) * 90f) }
+                if (square) Bitmap.createBitmap(source, (source.width - side) / 2,
+                    (source.height - side) / 2, side, side, rotation, true)
+                else Bitmap.createBitmap(source, 0, 0, source.width, source.height, rotation, true)
+            } catch (error: Throwable) {
+                source.recycle()
+                throw error
+            }
+            val edited = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(edited)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    colorFilter = ColorMatrixColorFilter(ColorMatrix(brightnessMatrix(brightness)))
+                })
+                saveCreation(edited, "Edited photo.jpg", memory.caption, memory.catIds, memory.capturedAt)
+            } finally {
+                edited.recycle()
+                if (rotated !== source) rotated.recycle()
+                source.recycle()
+            }
+        }
+
+    suspend fun createCollage(memories: List<Memory>): Memory = withContext(Dispatchers.IO) {
+        require(memories.size in 2..4 && memories.none(Memory::isVideo))
+        val tile = 760
+        val inset = 25
+        val rows = (memories.size + 1) / 2
+        val bitmap = Bitmap.createBitmap(tile * 2 + inset * 3, tile * rows + inset * (rows + 1), Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.rgb(247, 241, 229))
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            for ((position, memory) in memories.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                val source = requireNotNull(decodedPreview(memory, tile * 2))
+                try {
+                    val side = minOf(source.width, source.height)
+                    val left = (source.width - side) / 2
+                    val top = (source.height - side) / 2
+                    val x = if (position == 2 && memories.size == 3) (bitmap.width - tile) / 2
+                        else inset + (position % 2) * (tile + inset)
+                    val y = inset + (position / 2) * (tile + inset)
+                    canvas.drawBitmap(source, Rect(left, top, left + side, top + side),
+                        Rect(x, y, x + tile, y + tile), paint)
+                } finally {
+                    source.recycle()
+                }
+            }
+            saveCreation(bitmap, "Mewseum collage.jpg", "Little moments", memories.flatMap(Memory::catIds).distinct(), null)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private suspend fun saveCreation(bitmap: Bitmap, name: String, caption: String, cats: List<String>, captured: String?): Memory =
+        writes.withLock {
+            prepareStorage()
+            val temporary = File.createTempFile("edit-", ".jpg", stage)
+            try {
+                check(temporary.outputStream().buffered().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }) {
+                    "Couldn’t save this photo."
+                }
+                val digest = MessageDigest.getInstance("SHA-256")
+                temporary.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                val hash = digest.digest().hexString()
+                dao.byHash(hash)?.let { duplicate ->
+                    dao.removeTrash(duplicate.id)
+                    return@withLock duplicate
+                }
+                val record = Memory(fileName = name, mimeType = "image/jpeg", byteSize = temporary.length(),
+                    width = bitmap.width, height = bitmap.height, hash = hash, capturedAt = captured,
+                    caption = caption, catIds = cats)
+                val target = fileFor(record)
+                check(temporary.renameTo(target)) { "Couldn’t publish this photo." }
+                try {
+                    dao.insertPhoto(record)
+                } finally {
+                    withContext(NonCancellable) {
+                        if (dao.photo(record.id) == null) target.delete()
+                    }
+                }
+                record
+            } finally {
+                temporary.delete()
+            }
+        }
+
+    suspend fun trash(memory: Memory) = writes.withLock {
+        if (dao.photo(memory.id) != null) dao.moveToTrash(TrashEntry(memory.id))
+    }
+
+    suspend fun restoreTrash(memory: Memory) = writes.withLock { dao.removeTrash(memory.id) }
+
     suspend fun delete(memory: Memory) = withContext(Dispatchers.IO) {
         writes.withLock {
             db.withTransaction {
@@ -319,7 +435,7 @@ class LibraryStore private constructor(val context: Context) {
 
     suspend fun deleteCat(id: String) = writes.withLock {
         db.withTransaction {
-            val photos = dao.photos()
+            val photos = dao.ownedPhotos()
             for (album in dao.albums().filter { it.rule?.catIds?.contains(id) == true }) {
                 dao.putAlbum(album.copy(rule = null, photoIds = photos.filter { matchesAlbum(album, it) }.map(Memory::id),
                     excludedPhotoIds = emptyList(), updatedAt = stamp()))
@@ -345,4 +461,11 @@ class LibraryStore private constructor(val context: Context) {
             for (id in ids) dao.photo(id)?.let { dao.updatePhoto(it.copy(favorite = favorite, updatedAt = stamp())) }
         }
     }
+}
+
+
+internal fun brightnessMatrix(brightness: Float): FloatArray {
+    val offset = brightness.coerceIn(-.3f, .3f) * 255f
+    return floatArrayOf(1f, 0f, 0f, 0f, offset,
+        0f, 1f, 0f, 0f, offset, 0f, 0f, 1f, 0f, offset, 0f, 0f, 0f, 1f, 0f)
 }

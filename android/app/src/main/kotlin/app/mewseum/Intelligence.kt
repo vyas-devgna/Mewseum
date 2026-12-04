@@ -1,44 +1,44 @@
 package app.mewseum
 
+import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.StatFs
 import androidx.room.withTransaction
 import androidx.work.*
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
-import java.security.MessageDigest
+import java.nio.channels.FileChannel
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sqrt
 
-private const val MODEL_ID = "TinyCLIP-ViT-39M-16-Text-19M-YFCC15M"
-private const val REVISION = "3db5c5bb7947742868eaa7aa12ea4649f9d4f082"
-private const val PACK_VERSION = "$REVISION-224rgb-1"
-private const val DOWNLOAD_WORK = "mewseum-model"
+private const val PACK_VERSION = "studio-clip-ssd-dino-1"
 private const val INDEX_WORK = "mewseum-index"
-private const val MAX_BYTES = 200_000_000L
+private const val OLD_DOWNLOAD = "mewseum-model"
 private const val EDGE = 224
 private const val EMBEDDING = 512
+internal const val PET_VECTOR_SIZE = 384
 private val gate = Mutex()
-
-private data class Asset(val file: String, val source: String, val bytes: Long, val sha: String)
-private val assets = listOf(
-    Asset("model.onnx", "onnx/model_quantized.onnx", 84_740_686L,
-        "cd682e9bd91142c5bc74ac53ac5cb5a87e0ee16a95ca33ffc902b8d4a3e1283a"),
-    Asset("tokenizer.json", "tokenizer.json", 3_642_073L,
-        "6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35"),
-)
+private val environment by lazy { OrtEnvironment.getEnvironment() }
+private val sceneMean = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
+private val sceneDeviation = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
+private val detailMean = floatArrayOf(.485f, .456f, .406f)
+private val detailDeviation = floatArrayOf(.229f, .224f, .225f)
 
 private val catPrompts = linkedMapOf(
     "sleepy" to "a cat asleep with its eyes closed",
@@ -47,7 +47,7 @@ private val catPrompts = linkedMapOf(
     "window watcher" to "a cat looking out of a window",
     "sunbeam" to "a cat lying in a bright sunbeam",
     "belly up" to "a cat lying on its back with its belly up",
-    "close up" to "a close up portrait photograph of a cat face",
+    "close up" to "a close up photo of a cat face",
     "stretching" to "a cat stretching its legs",
     "cuddles" to "two cats cuddling together",
     "tiny kitten" to "a tiny young kitten",
@@ -59,200 +59,122 @@ private val distractors = listOf("a photograph of a dog", "a photograph of an em
 
 class Intelligence(private val context: Context) {
     private val store = LibraryStore.get(context)
-    private val modelRoot = File(context.noBackupFilesDir, "models")
-    private val pack = File(modelRoot, PACK_VERSION)
-    private val staging = File(modelRoot, "pending")
     private val jobs = WorkManager.getInstance(context)
-
-    val download = jobs.getWorkInfosForUniqueWorkFlow(DOWNLOAD_WORK)
+    private val tokenizer by lazy {
+        ClipTokenizer(context.assets.open("models/tokenizer.json").bufferedReader().use { it.readText() })
+    }
     val indexing = jobs.getWorkInfosForUniqueWorkFlow(INDEX_WORK)
-    val installed = download.map { ready() }.distinctUntilChanged()
 
-    private fun ready(): Boolean = assets.all { File(pack, it.file).length() == it.bytes }
     private suspend fun enabled(): Boolean = context.preferences.data.first()[aiEnabledKey] == true
 
+    internal suspend fun prepare() = withContext(Dispatchers.IO) {
+        jobs.cancelUniqueWork(OLD_DOWNLOAD)
+        File(context.noBackupFilesDir, "models").deleteRecursively()
+        store.dao.pruneVectors(PACK_VERSION)
+        if (enabled()) enqueue()
+    }
+
     fun enqueue() {
-        if (ready()) enqueueIndex()
-        else jobs.enqueueUniqueWork(DOWNLOAD_WORK, ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<DownloadModelWorker>().setConstraints(
-                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
+        jobs.enqueueUniqueWork(INDEX_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<IndexLibraryWorker>()
+                .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build())
     }
 
-    internal fun enqueueIndex(continuation: Boolean = false) {
-        val policy = if (continuation) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
-        jobs.enqueueUniqueWork(INDEX_WORK, policy, OneTimeWorkRequestBuilder<IndexLibraryWorker>()
-            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build())
-    }
-
-    fun pause() {
-        jobs.cancelUniqueWork(DOWNLOAD_WORK)
-        jobs.cancelUniqueWork(INDEX_WORK)
-    }
-
-    suspend fun remove() = withContext(Dispatchers.IO) {
-        pause()
-        gate.withLock {
-            check(!modelRoot.exists() || modelRoot.deleteRecursively()) { "Couldn’t remove model files." }
-            store.writes.withLock {
-                store.db.withTransaction {
-                    store.dao.clearVectors()
-                    for (memory in store.dao.photos().filter { it.analysis?.version == PACK_VERSION }) {
-                        store.dao.updatePhoto(memory.copy(suggestedTags = emptyList(), analysis = null))
-                    }
-                }
-            }
-        }
-    }
-
-    internal suspend fun downloadPack(progress: suspend (Float) -> Unit) = gate.withLock {
-        if (ready() || !enabled()) return@withLock
-        check(modelRoot.isDirectory || modelRoot.mkdirs()) { "Couldn’t open model storage." }
-        check(staging.deleteRecursively() && staging.mkdirs()) { "Couldn’t prepare model storage." }
-        val existing = modelRoot.walkTopDown().filter(File::isFile).sumOf(File::length)
-        require(DOWNLOAD_BYTES + existing <= MAX_BYTES) { "Remove the existing model to free model storage." }
-        require(StatFs(modelRoot.path).availableBytes >= DOWNLOAD_BYTES + 8_000_000) {
-            "Free at least 100 MB on this device and try again."
-        }
-        try {
-            var completed = 0L
-            for (asset in assets) {
-                val target = File(staging, asset.file)
-                val hash = MessageDigest.getInstance("SHA-256")
-                val url = URI("https://huggingface.co/onnx-community/$MODEL_ID-ONNX/resolve/$REVISION/${asset.source}")
-                val response = openPublicAsset(url)
-                try {
-                    response.inputStream.buffered().use { source ->
-                        target.outputStream().buffered().use { out ->
-                            val buffer = ByteArray(64 * 1024)
-                            var written = 0L
-                            var lastReported = 0L
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val read = source.read(buffer)
-                                if (read < 0) break
-                                written += read
-                                require(written <= asset.bytes) { "Download exceeded its verified size." }
-                                hash.update(buffer, 0, read)
-                                out.write(buffer, 0, read)
-                                if (written - lastReported >= 1_000_000) {
-                                    progress((completed + written).toFloat() / DOWNLOAD_BYTES)
-                                    lastReported = written
-                                }
-                            }
-                            check(written == asset.bytes && hash.digest().hexString() == asset.sha) {
-                                "The model failed its integrity check."
-                            }
-                        }
-                    }
-                } finally {
-                    response.disconnect()
-                }
-                completed += asset.bytes
-            }
-            check(enabled()) { "Local intelligence is paused." }
-            check(pack.deleteRecursively() && staging.renameTo(pack)) { "Couldn’t install the verified model files." }
-            progress(1f)
-        } finally {
-            staging.deleteRecursively()
-        }
-    }
-
-    private fun openPublicAsset(initial: URI): HttpURLConnection {
-        var uri = initial
-        repeat(5) {
-            val host = uri.host.orEmpty()
-            check(uri.scheme == "https" && uri.userInfo == null && uri.port == -1 &&
-                (host == "huggingface.co" || host.endsWith(".xethub.hf.co") ||
-                    host.endsWith(".huggingface.co") || host.endsWith(".cdn.hf.co"))) {
-                "Public model delivery redirected to an unexpected host."
-            }
-            val connection = uri.toURL().openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            when (connection.responseCode) {
-                200 -> return connection
-                301, 302, 303, 307, 308 -> {
-                    val redirect = connection.getHeaderField("Location")
-                    connection.disconnect()
-                    uri = uri.resolve(requireNotNull(redirect) { "Public model delivery returned an invalid redirect." })
-                }
-                else -> {
-                    connection.disconnect()
-                    error("Public model delivery is unavailable. Try again.")
-                }
-            }
-        }
-        error("Public model delivery returned too many redirects.")
-    }
+    fun pause() { jobs.cancelUniqueWork(INDEX_WORK) }
 
     internal suspend fun index(progress: suspend (Float) -> Unit): Boolean = gate.withLock {
-        if (!ready() || !enabled()) return@withLock false
-        val unindexed = store.dao.nextUnindexed(PACK_VERSION, 9)
-        if (unindexed.isEmpty()) return@withLock false
+        if (!enabled()) return@withLock false
+        val pending = store.dao.nextUnindexed(PACK_VERSION, 6)
+        if (pending.isEmpty()) return@withLock false
         val total = store.dao.photos().size.coerceAtLeast(1)
         val already = store.dao.indexedCount(PACK_VERSION)
-        ClipEngine(pack).use { engine ->
-            val prompts = catPrompts.values.map { "a photo of $it" } + distractors
-            val text = engine.text(prompts)
-            for ((i, memory) in unindexed.take(8).withIndex()) {
-                currentCoroutineContext().ensureActive()
-                val bitmap = store.decodedPreview(memory, 1120)
-                    ?: error("A memory could not be decoded during indexing.")
-                val vector = try { engine.picture(bitmap) } finally { bitmap.recycle() }
-                val scores = text.map { dot(it, vector) }
-                val winner = scores.indices.maxBy { scores[it] }
-                val suggestions = if (winner !in catPrompts.keys.indices) emptyList() else
-                    catPrompts.keys.toList().mapIndexed { index, tag -> tag to scores[index] }
-                        .sortedByDescending { it.second }.take(3)
-                        .filter { it.second >= scores[winner] - 0.028f &&
-                            it.second > scores.drop(catPrompts.size).max() + 0.006f }.map { it.first }
-                store.writes.withLock {
-                    store.db.withTransaction {
-                        val latest = store.dao.photo(memory.id) ?: return@withTransaction
-                        if (latest.hash != memory.hash) return@withTransaction
-                        store.dao.putVector(VectorRow(memory.id, PACK_VERSION, vectorBytes(vector)))
-                        val review = suggestions.filter { it !in latest.tags && it !in latest.rejectedTags }
-                        store.dao.updatePhoto(latest.copy(suggestedTags = review, analysis = Observation(
-                            model = MODEL_ID, version = PACK_VERSION, analysedAt = stamp(),
-                            tags = review, source = "device")))
+        val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            ClipEngine(context, tokenizer).use { scenes ->
+                PetVision(context).use { pets ->
+                    val prompts = scenes.text(catPrompts.values.map { "a photo of $it" } + distractors)
+                    for ((i, memory) in pending.withIndex()) {
+                        currentCoroutineContext().ensureActive()
+                        val bitmap = try {
+                            store.decodedPreview(memory, 1280)
+                        } catch (_: RuntimeException) { null }
+                        if (bitmap == null) {
+                            store.writes.withLock {
+                                if (store.dao.photo(memory.id) != null) {
+                                    store.dao.putVector(VectorRow(memory.id, PACK_VERSION, byteArrayOf()))
+                                }
+                            }
+                            continue
+                        }
+                        try {
+                            val vector = scenes.picture(bitmap)
+                            val detected = pets.find(bitmap).mapIndexed { index, (confidence, descriptor) ->
+                                PetSighting(memory.id, index, confidence, vectorBytes(descriptor))
+                            }
+                            val suggestions = tagsFor(vector, prompts, detected.isNotEmpty())
+                            val text = if (memory.ocrText.isNullOrBlank() && !memory.isVideo) {
+                                suspendCoroutine<String?> { continuation ->
+                                    reader.process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener { task ->
+                                        continuation.resume(if (task.isSuccessful) task.result.text.take(15_000) else null)
+                                    }
+                                }?.takeIf(String::isNotBlank)
+                            } else null
+                            currentCoroutineContext().ensureActive()
+                            store.writes.withLock {
+                                store.db.withTransaction {
+                                    val latest = store.dao.photo(memory.id) ?: return@withTransaction
+                                    store.dao.putVector(VectorRow(memory.id, PACK_VERSION, vectorBytes(vector)))
+                                    store.dao.putPetSightings(detected)
+                                    val review = suggestions.filter { it !in latest.tags && it !in latest.rejectedTags }
+                                    store.dao.updatePhoto(latest.copy(ocrText = latest.ocrText?.takeIf(String::isNotBlank) ?: text,
+                                        suggestedTags = review, analysis = Observation(
+                                            model = "TinyCLIP", version = PACK_VERSION, analysedAt = stamp(), tags = review,
+                                            source = "device",
+                                        )))
+                                }
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                        progress((already + i + 1f) / total)
                     }
                 }
-                progress((already + i + 1f) / total)
             }
+        } finally {
+            reader.close()
         }
         store.dao.nextUnindexed(PACK_VERSION, 1).isNotEmpty()
     }
 
     suspend fun search(query: String): List<String> = withContext(Dispatchers.IO) {
         gate.withLock {
-            check(enabled() && ready()) { "Finish the optional model download in Settings first." }
-            val rows = store.dao.vectors(PACK_VERSION)
-            check(rows.isNotEmpty()) { "Visual results appear after Mewseum indexes some memories." }
-            val queryVector = ClipEngine(pack).use { it.text(listOf(query)).first() }
-            rows.map { it.memoryId to dot(queryVector, vectorValues(it.embedding)) }
-                .sortedByDescending { it.second }.take(48).map { it.first }
+            if (!enabled() || query.isBlank()) return@withLock emptyList()
+            val rows = store.dao.vectors(PACK_VERSION).filter { it.embedding.size == EMBEDDING * Float.SIZE_BYTES }
+            if (rows.isEmpty()) return@withLock emptyList()
+            val queryVector = ClipEngine(context, tokenizer).use { it.text(listOf(query)).first() }
+            rows.map { it.memoryId to similarity(queryVector, vectorValues(it.embedding)) }
+                .filter { it.second >= 0.21f }.sortedByDescending { it.second }.take(32).map { it.first }
         }
     }
 
-    companion object { const val DOWNLOAD_BYTES = 88_382_759L }
-}
+    internal suspend fun similar(memoryId: String): List<String> = withContext(Dispatchers.Default) {
+        if (!enabled()) return@withContext emptyList()
+        val rows = store.dao.vectors(PACK_VERSION).filter { it.embedding.size == EMBEDDING * Float.SIZE_BYTES }
+        val origin = rows.firstOrNull { it.memoryId == memoryId } ?: return@withContext emptyList()
+        val query = vectorValues(origin.embedding)
+        rows.asSequence().filter { it.memoryId != memoryId }
+            .map { it.memoryId to similarity(query, vectorValues(it.embedding)) }
+            .filter { it.second >= 0.68f }.sortedByDescending { it.second }.take(24).map { it.first }.toList()
+    }
 
-class DownloadModelWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val intelligence = Intelligence(applicationContext)
-        try {
-            intelligence.downloadPack { setProgress(workDataOf("fraction" to it)) }
-            intelligence.enqueueIndex()
-            Result.success()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(workDataOf("message" to (failure as? IllegalStateException)?.message
-                ?.takeIf { it.startsWith("Public model") || it.startsWith("The model") || it.startsWith("Couldn’t") }
-                .orEmpty().ifBlank { "The download didn’t finish. Check your connection and free storage, then retry." }))
-        }
+    private fun tagsFor(vector: FloatArray, text: List<FloatArray>, hasCat: Boolean): List<String> {
+        if (!hasCat) return emptyList()
+        val scores = text.map { similarity(it, vector) }
+        val best = scores.take(catPrompts.size).max()
+        val negative = scores.drop(catPrompts.size).max()
+        return catPrompts.keys.toList().mapIndexed { index, tag -> tag to scores[index] }
+            .sortedByDescending { it.second }.take(3)
+            .filter { it.second >= best - 0.024f && it.second > negative + 0.009f }.map { it.first }
     }
 }
 
@@ -261,13 +183,13 @@ class IndexLibraryWorker(context: Context, params: WorkerParameters) : Coroutine
         val intelligence = Intelligence(applicationContext)
         try {
             if (intelligence.index { setProgress(workDataOf("fraction" to it.coerceIn(0f, 1f))) }) {
-                intelligence.enqueueIndex(continuation = true)
+                intelligence.enqueue()
             }
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            Result.failure(workDataOf("message" to "Indexing couldn’t finish on this phone. Retry when it’s available."))
+            Result.failure()
         }
     }
 }
@@ -280,51 +202,67 @@ internal fun vectorBytes(values: FloatArray): ByteArray =
 internal fun vectorValues(bytes: ByteArray): FloatArray = FloatArray(bytes.size / Float.SIZE_BYTES)
     .also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
 
-internal fun normalizedVector(values: FloatArray): FloatArray {
-    require(values.size == EMBEDDING && values.all(Float::isFinite)) { "The model produced an invalid embedding." }
+internal fun normalizedVector(values: FloatArray, dimensions: Int = EMBEDDING): FloatArray {
+    require(values.size == dimensions && values.all(Float::isFinite)) { "The model produced an invalid embedding." }
     val size = sqrt(values.sumOf { it.toDouble() * it })
     require(size > 0)
     return FloatArray(values.size) { (values[it] / size).toFloat() }
 }
 
-private fun dot(a: FloatArray, b: FloatArray): Float {
+internal fun similarity(a: FloatArray, b: FloatArray): Float {
+    if (a.size != b.size || a.isEmpty()) return 0f
     var score = 0f
     for (i in a.indices) score += a[i] * b[i]
     return score
 }
 
-private class ClipEngine(directory: File) : AutoCloseable {
-    private val tokenizer = ClipTokenizer(File(directory, "tokenizer.json").readText())
-    private val env = OrtEnvironment.getEnvironment()
-    private val session = OrtSession.SessionOptions().use {
-        it.setIntraOpNumThreads(2)
-        it.setInterOpNumThreads(1)
-        env.createSession(File(directory, "model.onnx").path, it)
+private fun modelSession(context: Context, asset: String): OrtSession =
+    context.assets.openFd("models/$asset").use { descriptor ->
+        descriptor.createInputStream().use { stream ->
+            val model = stream.channel.map(FileChannel.MapMode.READ_ONLY, descriptor.startOffset, descriptor.length)
+            OrtSession.SessionOptions().use {
+                it.setIntraOpNumThreads(2)
+                it.setInterOpNumThreads(1)
+                environment.createSession(model, it)
+            }
+        }
     }
+
+private fun pictureTensor(bitmap: Bitmap, mean: FloatArray, deviations: FloatArray): OnnxTensor {
+    val scaled = Bitmap.createScaledBitmap(bitmap, EDGE, EDGE, true)
+    val pixels = IntArray(EDGE * EDGE)
+    scaled.getPixels(pixels, 0, EDGE, 0, 0, EDGE, EDGE)
+    if (scaled !== bitmap) scaled.recycle()
+    val values = FloatArray(3 * pixels.size) { index ->
+        val channel = index / pixels.size
+        val value = pixels[index % pixels.size].ushr(16 - 8 * channel) and 255
+        (value / 255f - mean[channel]) / deviations[channel]
+    }
+    return OnnxTensor.createTensor(environment, FloatBuffer.wrap(values), longArrayOf(1, 3, EDGE.toLong(), EDGE.toLong()))
+}
+
+private class ClipEngine(context: Context, private val tokenizer: ClipTokenizer) : AutoCloseable {
+    private val session = modelSession(context, "scenes.onnx")
 
     fun text(phrases: List<String>): List<FloatArray> =
-        run(phrases, FloatArray(3 * EDGE * EDGE), "text_embeds")
+        OnnxTensor.createTensor(environment, FloatBuffer.wrap(FloatArray(3 * EDGE * EDGE)),
+            longArrayOf(1, 3, EDGE.toLong(), EDGE.toLong())).use { pixels ->
+            run(phrases, pixels, "text_embeds")
+        }
 
     fun picture(bitmap: Bitmap): FloatArray {
-        val length = minOf(bitmap.width, bitmap.height)
-        val centered = Bitmap.createBitmap(bitmap, (bitmap.width - length) / 2,
-            (bitmap.height - length) / 2, length, length)
-        val scaled = Bitmap.createScaledBitmap(centered, EDGE, EDGE, true)
-        val pixels = IntArray(EDGE * EDGE)
-        scaled.getPixels(pixels, 0, EDGE, 0, 0, EDGE, EDGE)
-        if (scaled !== centered) scaled.recycle()
-        if (centered !== bitmap) centered.recycle()
-        val mean = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
-        val standardDeviation = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
-        val values = FloatArray(3 * pixels.size) { index ->
-            val channel = index / pixels.size
-            val value = pixels[index % pixels.size].ushr(16 - 8 * channel) and 255
-            (value / 255f - mean[channel]) / standardDeviation[channel]
+        val side = minOf(bitmap.width, bitmap.height)
+        val crop = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+        return try {
+            pictureTensor(crop, sceneMean, sceneDeviation).use { pixels ->
+                run(listOf("a cat"), pixels, "image_embeds").first()
+            }
+        } finally {
+            if (crop !== bitmap) crop.recycle()
         }
-        return run(listOf("a cat"), values, "image_embeds").first()
     }
 
-    private fun run(phrases: List<String>, image: FloatArray, output: String): List<FloatArray> {
+    private fun run(phrases: List<String>, pixels: OnnxTensor, output: String): List<FloatArray> {
         val pieces = phrases.map(tokenizer::encode)
         val width = pieces.maxOf(LongArray::size)
         val ids = LongArray(pieces.size * width) { ClipTokenizer.STOP }
@@ -333,20 +271,72 @@ private class ClipEngine(directory: File) : AutoCloseable {
             tokens.copyInto(ids, row * width)
             for (col in tokens.indices) mask[row * width + col] = 1L
         }
-        val textShape = longArrayOf(pieces.size.toLong(), width.toLong())
-        val imageShape = longArrayOf(1, 3, EDGE.toLong(), EDGE.toLong())
-        OnnxTensor.createTensor(env, LongBuffer.wrap(ids), textShape).use { tokens ->
-            OnnxTensor.createTensor(env, LongBuffer.wrap(mask), textShape).use { attention ->
-                OnnxTensor.createTensor(env, FloatBuffer.wrap(image), imageShape).use { pixels ->
-                    session.run(mapOf("input_ids" to tokens, "attention_mask" to attention, "pixel_values" to pixels),
-                        setOf(output)).use { result ->
-                        val value = result[output].get().value as Array<*>
-                        return value.map { normalizedVector(it as FloatArray) }
-                    }
+        val shape = longArrayOf(pieces.size.toLong(), width.toLong())
+        OnnxTensor.createTensor(environment, LongBuffer.wrap(ids), shape).use { tokens ->
+            OnnxTensor.createTensor(environment, LongBuffer.wrap(mask), shape).use { attention ->
+                session.run(mapOf("input_ids" to tokens, "attention_mask" to attention, "pixel_values" to pixels),
+                    setOf(output)).use { result ->
+                    return (result[output].get().value as Array<*>).map { normalizedVector(it as FloatArray) }
                 }
             }
         }
     }
-
     override fun close() = session.close()
+}
+
+private class PetVision(context: Context) : AutoCloseable {
+    private val detector = modelSession(context, "pets.onnx")
+    private val descriptor = try {
+        modelSession(context, "details.onnx")
+    } catch (failure: Exception) {
+        detector.close()
+        throw failure
+    }
+
+    fun find(bitmap: Bitmap): List<Pair<Float, FloatArray>> {
+        val side = 300
+        val scaled = Bitmap.createScaledBitmap(bitmap, side, side, true)
+        val pixels = IntArray(side * side)
+        scaled.getPixels(pixels, 0, side, 0, 0, side, side)
+        if (scaled !== bitmap) scaled.recycle()
+        val buffer = ByteBuffer.allocateDirect(side * side * 3)
+        for (pixel in pixels) {
+            buffer.put((pixel shr 16).toByte())
+            buffer.put((pixel shr 8).toByte())
+            buffer.put(pixel.toByte())
+        }
+        buffer.rewind()
+        val boxes = OnnxTensor.createTensor(environment, buffer, longArrayOf(1, 300, 300, 3), OnnxJavaType.UINT8).use { input ->
+            detector.run(mapOf("inputs" to input)).use { result ->
+                val rectangles = ((result["detection_boxes"].get().value as Array<*>)[0] as Array<*>)
+                val labels = (result["detection_classes"].get().value as Array<*>)[0] as FloatArray
+                val scores = (result["detection_scores"].get().value as Array<*>)[0] as FloatArray
+                scores.indices.asSequence().filter { labels[it] == 17f && scores[it] >= 0.48f }
+                    .sortedByDescending { scores[it] }.take(3).map { scores[it] to (rectangles[it] as FloatArray) }.toList()
+            }
+        }
+        return boxes.mapNotNull { (confidence, box) ->
+            val left = floor(box[1].coerceIn(0f, 1f) * bitmap.width).toInt()
+            val top = floor(box[0].coerceIn(0f, 1f) * bitmap.height).toInt()
+            val width = ceil(box[3].coerceIn(0f, 1f) * bitmap.width).toInt() - left
+            val height = ceil(box[2].coerceIn(0f, 1f) * bitmap.height).toInt() - top
+            if (minOf(width, height) < 28) return@mapNotNull null
+            val crop = Bitmap.createBitmap(bitmap, left, top, width, height)
+            try {
+                confidence to pictureTensor(crop, detailMean, detailDeviation).use { pixels ->
+                    descriptor.run(mapOf("pixel_values" to pixels)).use { result ->
+                        val sequence = (result["last_hidden_state"].get().value as Array<*>)[0] as Array<*>
+                        normalizedVector(sequence[0] as FloatArray, PET_VECTOR_SIZE)
+                    }
+                }
+            } finally {
+                if (crop !== bitmap) crop.recycle()
+            }
+        }
+    }
+
+    override fun close() {
+        descriptor.close()
+        detector.close()
+    }
 }

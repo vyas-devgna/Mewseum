@@ -230,7 +230,7 @@ class Backups(private val store: LibraryStore) {
                 val existingAlbums = dao.albums().associateBy(Album::id)
                 val reservedCatIds = (existingCats.keys + cats.map(Cat::id)).toMutableSet()
                 val reservedAlbumIds = (existingAlbums.keys + albums.map(Album::id)).toMutableSet()
-                val reservedPhotoIds = (dao.photos().map(Memory::id) + prepared.map { it.memory.id }).toMutableSet()
+                val reservedPhotoIds = (dao.ownedPhotos().map(Memory::id) + prepared.map { it.memory.id }).toMutableSet()
                 val catIds = cats.associate { cat ->
                     val existing = existingCats[cat.id]
                     cat.id to if (existing != null && existing.createdAt != cat.createdAt) freshId(reservedCatIds) else cat.id
@@ -240,6 +240,7 @@ class Backups(private val store: LibraryStore) {
                 for ((memory, source) in prepared) {
                     val duplicate = dao.byHash(memory.hash)
                     if (duplicate != null) {
+                        dao.removeTrash(duplicate.id)
                         mediaIds[memory.id] = duplicate.id
                         duplicates++
                     } else {

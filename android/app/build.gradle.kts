@@ -1,8 +1,76 @@
+import java.net.HttpURLConnection
+import java.net.URI
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.DigestInputStream
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+data class ModelAsset(val file: String, val repository: String, val path: String, val bytes: Long, val sha256: String)
+
+val publicModels = listOf(
+    ModelAsset("scenes.onnx", "onnx-community/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M-ONNX/resolve/3db5c5bb7947742868eaa7aa12ea4649f9d4f082",
+        "onnx/model_quantized.onnx", 84_740_686, "cd682e9bd91142c5bc74ac53ac5cb5a87e0ee16a95ca33ffc902b8d4a3e1283a"),
+    ModelAsset("tokenizer.json", "onnx-community/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M-ONNX/resolve/3db5c5bb7947742868eaa7aa12ea4649f9d4f082",
+        "tokenizer.json", 3_642_073, "6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35"),
+    ModelAsset("pets.onnx", "onnxmodelzoo/ssd_mobilenet_v1_12-int8/resolve/929618539097dbeb779c13aed75dfe346d016d48",
+        "ssd_mobilenet_v1_12-int8.onnx", 9_540_809, "2b79e6a7fb1ec6a33f332b9b10d82d9de4b7b49dcd26b5946921bb356895c954"),
+    ModelAsset("details.onnx", "Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701",
+        "onnx/model_quantized.onnx", 24_451_943, "3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917"),
+)
+val bundledModels = layout.buildDirectory.dir("generated/mewseum-models")
+val prepareModelAssets = tasks.register("prepareModelAssets") {
+    inputs.property("models", publicModels.map(ModelAsset::toString))
+    outputs.dir(bundledModels)
+    doLast {
+        val directory = bundledModels.get().asFile.resolve("models").apply { mkdirs() }
+        for (asset in publicModels) {
+            val target = directory.resolve(asset.file)
+            fun valid(file: File): Boolean {
+                if (file.length() != asset.bytes) return false
+                val digest = file.inputStream().use { MessageDigest.getInstance("SHA-256").let { md ->
+                    DigestInputStream(it, md).transferTo(OutputStream.nullOutputStream())
+                    md.digest().joinToString("") { byte -> "%02x".format(byte) }
+                } }
+                return digest == asset.sha256
+            }
+            if (valid(target)) continue
+            val temporary = directory.resolve("${asset.file}.part")
+            val connection = URI("https://huggingface.co/${asset.repository}/${asset.path}").toURL()
+                .openConnection() as HttpURLConnection
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 60_000
+            try {
+                connection.inputStream.use { source ->
+                    temporary.outputStream().use { destination ->
+                        val buffer = ByteArray(64 * 1024)
+                        var written = 0L
+                        while (true) {
+                            val length = source.read(buffer)
+                            if (length < 0) break
+                            written += length
+                            check(written <= asset.bytes) { "${asset.file} exceeded its pinned size." }
+                            destination.write(buffer, 0, length)
+                        }
+                    }
+                }
+                check(valid(temporary)) { "${asset.file} failed its pinned integrity check." }
+                Files.move(temporary.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                connection.disconnect()
+                temporary.delete()
+            }
+        }
+    }
 }
 
 android {
@@ -13,8 +81,8 @@ android {
         applicationId = "app.mewseum"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     splits {
@@ -34,6 +102,9 @@ android {
         }
     }
 
+    sourceSets["main"].assets.srcDir(bundledModels.get().asFile)
+    androidResources.noCompress.add("onnx")
+
     buildFeatures {
         compose = true
     }
@@ -42,6 +113,8 @@ android {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
+
+tasks.named("preBuild").configure { dependsOn(prepareModelAssets) }
 
 dependencies {
     implementation(libs.activity.compose)
@@ -61,5 +134,6 @@ dependencies {
     implementation(libs.serialization)
     implementation(libs.work)
     implementation(libs.onnx)
+    implementation(libs.ocr)
     testImplementation(libs.junit)
 }

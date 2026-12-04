@@ -82,6 +82,21 @@ data class Album(
         childColumns = ["memoryId"], onDelete = ForeignKey.CASCADE)])
 data class VectorRow(val memoryId: String, val version: String, val embedding: ByteArray)
 
+@Entity(tableName = "pet_sightings", primaryKeys = ["memoryId", "region"],
+    foreignKeys = [ForeignKey(entity = Memory::class, parentColumns = ["id"],
+        childColumns = ["memoryId"], onDelete = ForeignKey.CASCADE)])
+data class PetSighting(
+    val memoryId: String,
+    val region: Int,
+    val confidence: Float,
+    val descriptor: ByteArray,
+    val reviewed: Boolean = false,
+)
+
+@Entity(tableName = "trash", foreignKeys = [ForeignKey(entity = Memory::class, parentColumns = ["id"],
+    childColumns = ["memoryId"], onDelete = ForeignKey.CASCADE)])
+data class TrashEntry(@PrimaryKey val memoryId: String, val movedAt: String = stamp())
+
 val archiveJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
 class LibraryConverters {
@@ -101,10 +116,15 @@ data class LibrarySnapshot(
 
 @Dao
 interface LibraryDao {
-    @Query("SELECT * FROM photos ORDER BY importedAt DESC, id") fun observePhotos(): Flow<List<Memory>>
+    @Query("SELECT * FROM photos WHERE id NOT IN (SELECT memoryId FROM trash) ORDER BY importedAt DESC, id") fun observePhotos(): Flow<List<Memory>>
     @Query("SELECT * FROM cats ORDER BY name COLLATE NOCASE") fun observeCats(): Flow<List<Cat>>
     @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE") fun observeAlbums(): Flow<List<Album>>
-    @Query("SELECT * FROM photos ORDER BY importedAt DESC, id") suspend fun photos(): List<Memory>
+    @Query("SELECT * FROM photos WHERE id NOT IN (SELECT memoryId FROM trash) ORDER BY importedAt DESC, id") suspend fun photos(): List<Memory>
+    @Query("SELECT * FROM photos") suspend fun ownedPhotos(): List<Memory>
+    @Query("SELECT photos.* FROM photos JOIN trash ON photos.id = trash.memoryId ORDER BY trash.movedAt DESC")
+    fun observeTrash(): Flow<List<Memory>>
+    @Upsert suspend fun moveToTrash(entry: TrashEntry)
+    @Query("DELETE FROM trash WHERE memoryId = :id") suspend fun removeTrash(id: String)
     @Query("SELECT * FROM cats") suspend fun cats(): List<Cat>
     @Query("SELECT * FROM collections") suspend fun albums(): List<Album>
     @Query("SELECT * FROM photos WHERE hash = :hash") suspend fun byHash(hash: String): Memory?
@@ -116,15 +136,25 @@ interface LibraryDao {
     @Query("DELETE FROM photos WHERE id = :id") suspend fun deletePhoto(id: String)
     @Query("DELETE FROM cats WHERE id = :id") suspend fun deleteCat(id: String)
     @Query("DELETE FROM collections WHERE id = :id") suspend fun deleteAlbum(id: String)
-    @Query("SELECT * FROM vectors WHERE version = :version") suspend fun vectors(version: String): List<VectorRow>
-    @Query("SELECT * FROM photos WHERE id NOT IN (SELECT memoryId FROM vectors WHERE version = :version) ORDER BY importedAt LIMIT :limit")
+    @Query("SELECT * FROM vectors WHERE version = :version AND memoryId NOT IN (SELECT memoryId FROM trash)") suspend fun vectors(version: String): List<VectorRow>
+    @Query("SELECT * FROM photos WHERE id NOT IN (SELECT memoryId FROM vectors WHERE version = :version) " +
+        "AND id NOT IN (SELECT memoryId FROM trash) ORDER BY importedAt LIMIT :limit")
     suspend fun nextUnindexed(version: String, limit: Int): List<Memory>
     @Query("SELECT COUNT(*) FROM vectors WHERE version = :version") suspend fun indexedCount(version: String): Int
     @Upsert suspend fun putVector(row: VectorRow)
-    @Query("DELETE FROM vectors") suspend fun clearVectors()
+    @Query("DELETE FROM vectors WHERE version != :version") suspend fun pruneVectors(version: String)
+    @Query("SELECT * FROM pet_sightings WHERE memoryId NOT IN (SELECT memoryId FROM trash) ORDER BY memoryId, region")
+    fun observePetSightings(): Flow<List<PetSighting>>
+    @Upsert suspend fun putPetSightings(sightings: List<PetSighting>)
+    @Query("UPDATE pet_sightings SET reviewed = 1 WHERE memoryId = :id AND region = :region")
+    suspend fun reviewPetSighting(id: String, region: Int)
 }
 
-@Database(entities = [Memory::class, Cat::class, Album::class, VectorRow::class], version = 1)
+@Database(
+    entities = [Memory::class, Cat::class, Album::class, VectorRow::class, PetSighting::class, TrashEntry::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 @TypeConverters(LibraryConverters::class)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao

@@ -13,6 +13,7 @@ work = "2.11.2"
 onnx = "1.32.0"
 
 [libraries]
+ocr = "com.google.mlkit:text-recognition:16.0.1"
 exif = "androidx.exifinterface:exifinterface:1.4.2"
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }

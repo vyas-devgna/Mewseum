@@ -21,11 +21,18 @@ Settings can restore Mewseum ZIP v1 or create a complete backup. To export part 
 
 A smart album combines its rules with explicit additions and exclusions. Removing an album, a membership, or a cat profile preserves the originals. Removing an item from the library deletes Mewseum's copy.
 
-## Optional intelligence
+## On-device organization
 
-Enable local intelligence in Settings after installing. The Android pack downloads 88,382,759 bytes from a fixed, revision-pinned public source. The pack contains TinyCLIP 39M/19M Q8 weights and the matching tokenizer. The app checks byte counts and SHA-256 before activation. Model files are separate from app resources. Indexing and visual search run on the device with ONNX Runtime. Videos contribute a poster frame. Curated tag suggestions can be accepted or dismissed. Cat identity is assigned by the user.
+Choose **Organize for me** from Today, or enable it in Settings. The first build fetches digest-pinned public assets. The APK contains the three ONNX models and tokenizer, and the app has no Internet permission. The ONNX weights are mapped from the installed APK.
 
-The Android build fetches the two public files from the pinned Hugging Face origin. Existing PWA Cloudflare asset routes and the Pages deploy are independent of the Android build. Photos, captions, search strings, tags and embeddings stay on the device during indexing and search.
+| Model | Job |
+| --- | --- |
+| [TinyCLIP 39M/19M Q8](https://huggingface.co/onnx-community/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M-ONNX/tree/3db5c5bb7947742868eaa7aa12ea4649f9d4f082) | Finds scenes and proposes tags. |
+| [SSD MobileNet V1 INT8](https://huggingface.co/onnxmodelzoo/ssd_mobilenet_v1_12-int8/tree/929618539097dbeb779c13aed75dfe346d016d48) | Locates cats in photos and video posters. |
+| [DINOv2 Small Q8](https://huggingface.co/Xenova/dinov2-small/tree/c2bb04a51fab207c420665f1946016107bffc701) | Describes cropped cats for suggested groups and matching to confirmed profiles. |
+| [Bundled ML Kit Latin text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) | Makes text visible in photos searchable. |
+
+Cat groups are suggestions. Select the correct photos and name a new profile or add matches to an existing one. Models and indexes do not enter backups. Automatically processed video content is limited to its poster frame.
 
 ## Artwork
 

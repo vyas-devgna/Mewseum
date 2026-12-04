@@ -3,6 +3,11 @@ package app.mewseum
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +23,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -34,16 +45,35 @@ import androidx.work.WorkInfo
 
 @Composable
 internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, store: LibraryStore,
-    back: () -> Unit, onShare: () -> Unit, onAlbum: () -> Unit, onChange: ((Memory) -> Memory) -> Unit,
-    onDelete: () -> Unit) {
+    nearby: List<Memory>, back: () -> Unit, navigate: (Memory) -> Unit,
+    onShare: () -> Unit, onAlbum: () -> Unit, onChange: ((Memory) -> Memory) -> Unit,
+    onSimilar: (() -> Unit)?, onEditPhoto: (Int, Boolean, Float) -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     var edit by rememberSaveable(memory.id) { mutableStateOf(false) }
     var delete by rememberSaveable(memory.id) { mutableStateOf(false) }
+    var quickEdit by rememberSaveable(memory.id) { mutableStateOf(false) }
+    val photos = if (nearby.any { it.id == memory.id }) nearby else listOf(memory)
+    val pager = rememberPagerState(photos.indexOfFirst { it.id == memory.id }.coerceAtLeast(0)) { photos.size }
+    val currentPhotos by rememberUpdatedState(photos)
+    val onNavigate by rememberUpdatedState(navigate)
+    LaunchedEffect(memory.id, photos.map(Memory::id)) {
+        val requested = photos.indexOfFirst { it.id == memory.id }
+        if (requested >= 0 && pager.settledPage != requested && !pager.isScrollInProgress) {
+            pager.scrollToPage(requested)
+        }
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { page -> currentPhotos.getOrNull(page)?.let(onNavigate) }
+    }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text("Memory", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconButton(onClick = { onChange { it.copy(favorite = !it.favorite) } }) {
+            IconButton(onClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                onChange { it.copy(favorite = !it.favorite) }
+            }) {
                 Icon(if (memory.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                     if (memory.favorite) "Remove favorite" else "Favorite")
             }
@@ -51,11 +81,15 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
-                val frame = Modifier.fillMaxWidth().aspectRatio(
-                    (memory.width.toFloat() / memory.height).coerceIn(0.82f, 2.1f))
-                    .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceVariant)
-                if (memory.isVideo) VideoViewer(memory, store, frame)
-                else MemoryImage(store, memory, frame, detail = true)
+                HorizontalPager(pager, modifier = Modifier.fillMaxWidth().heightIn(min = 230.dp, max = 370.dp),
+                    key = { photos[it].id }) { page ->
+                    val photo = photos[page]
+                    val frame = Modifier.fillMaxWidth().aspectRatio(1.12f)
+                        .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceVariant)
+                    if (photo.isVideo && page == pager.settledPage) VideoViewer(photo, store, frame)
+                    else if (photo.isVideo) MemoryImage(store, photo, frame, detail = true)
+                    else ZoomablePhoto(store, photo, frame)
+                }
             }
             item {
                 Text(memory.caption.ifBlank { memory.fileName }, style = MaterialTheme.typography.headlineMedium)
@@ -64,8 +98,10 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
             }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Button(onClick = { edit = true }) { Text("Edit details") }
+                    if (!memory.isVideo) Button(onClick = { quickEdit = true }) { Text("Edit photo") }
                     OutlinedButton(onAlbum) { Text("Add to album") }
+                    TextButton(onClick = { edit = true }) { Text("Details") }
+                    onSimilar?.let { TextButton(it) { Text("Find similar") } }
                 }
             }
             val names = cats.filter { it.id in memory.catIds }.map(Cat::name)
@@ -98,7 +134,7 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
             }
             item {
                 TextButton(onClick = { delete = true }) {
-                    Text("Delete from library", color = MaterialTheme.colorScheme.error)
+                    Text("Move to Recently deleted", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -110,8 +146,70 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
         }
         edit = false
     }
-    if (delete) ConfirmDelete("Delete this memory?", "This removes Mewseum’s copy and album memberships.",
+    if (quickEdit) QuickEdit(memory, store, { quickEdit = false }) { turns, square, light ->
+        quickEdit = false
+        onEditPhoto(turns, square, light)
+    }
+    if (delete) ConfirmDelete("Move this memory?", "You can get it back from Recently deleted.",
         { delete = false }, { delete = false; onDelete() })
+}
+
+@Composable
+private fun ZoomablePhoto(store: LibraryStore, photo: Memory, modifier: Modifier) {
+    var zoom by remember(photo.id) { mutableFloatStateOf(1f) }
+    var position by remember(photo.id) { mutableStateOf(Offset.Zero) }
+    val transform = rememberTransformableState { change, pan, _ ->
+        zoom = (zoom * change).coerceIn(1f, 4f)
+        position = if (zoom <= 1f) Offset.Zero else position + pan
+    }
+    Box(modifier.transformable(transform, canPan = { zoom > 1f }).pointerInput(photo.id) {
+        detectTapGestures(onDoubleTap = {
+            zoom = if (zoom == 1f) 2.4f else 1f
+            position = Offset.Zero
+        })
+    }, contentAlignment = Alignment.Center) {
+        MemoryImage(store, photo, Modifier.matchParentSize().graphicsLayer {
+            val limitX = size.width * (zoom - 1f) / 2f
+            val limitY = size.height * (zoom - 1f) / 2f
+            translationX = position.x.coerceIn(-limitX, limitX)
+            translationY = position.y.coerceIn(-limitY, limitY)
+            scaleX = zoom
+            scaleY = zoom
+        }, detail = true)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickEdit(memory: Memory, store: LibraryStore, close: () -> Unit,
+    save: (Int, Boolean, Float) -> Unit) {
+    var turns by rememberSaveable { mutableIntStateOf(0) }
+    var square by rememberSaveable { mutableStateOf(false) }
+    var light by rememberSaveable { mutableFloatStateOf(0f) }
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Edit photo", style = MaterialTheme.typography.headlineMedium)
+            Box((if (square) Modifier.size(208.dp).align(Alignment.CenterHorizontally)
+                else Modifier.fillMaxWidth().height(208.dp)).clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant)) {
+                MemoryImage(store, memory, Modifier.matchParentSize().graphicsLayer {
+                    rotationZ = turns * 90f
+                    val factor = if (turns % 2 == 1) size.height / size.width else 1f
+                    scaleX = factor
+                    scaleY = factor
+                }, detail = !square, brightness = light)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedButton({ turns = (turns + 1) % 4 }) { Text("Rotate") }
+                FilterChip(square, { square = !square }, label = { Text("Square crop") })
+            }
+            Text("Brightness", style = MaterialTheme.typography.labelLarge)
+            Slider(light, { light = it }, valueRange = (-.3f)..(.3f))
+            Button(onClick = { save(turns, square, light) }, Modifier.fillMaxWidth(),
+                enabled = turns != 0 || square || light != 0f) { Text("Save a copy") }
+        }
+    }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -215,9 +313,9 @@ internal fun AlbumEditor(album: Album, cats: List<Cat>, dismiss: () -> Unit, sav
     }) {
         EditorField("Name", name, { name = it.take(100) })
         EditorField("Description", description, { description = it.take(2000) }, singleLine = false)
-        ToggleRow("Smart album", smart) { smart = it }
+        ToggleRow("Smart album", smart, { smart = it })
         if (smart) {
-            ToggleRow("Favorites only", favorite) { favorite = it }
+            ToggleRow("Favorites only", favorite, { favorite = it })
             EditorField("Required tags, separated by commas", tags, { tags = it.take(3000) })
             ChooseCats(cats, selection) { selection = it }
         }
@@ -242,47 +340,96 @@ internal fun PickAlbum(albums: List<Album>, dismiss: () -> Unit, select: (Album)
     }, dismissButton = { TextButton(dismiss) { Text("Cancel") } })
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Settings(model: MewseumModel, quiet: Boolean, enabled: Boolean, export: () -> Unit,
     restore: () -> Unit, dismiss: () -> Unit) {
-    val download by model.ai.download.collectAsStateWithLifecycle(initialValue = emptyList())
     val indexing by model.ai.indexing.collectAsStateWithLifecycle(initialValue = emptyList())
-    val installed by model.ai.installed.collectAsStateWithLifecycle(initialValue = false)
-    var remove by rememberSaveable { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Settings") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-            Text("Your library", style = MaterialTheme.typography.titleLarge)
-            OutlinedButton(export, Modifier.fillMaxWidth()) { Text("Export ZIP backup") }
-            OutlinedButton(restore, Modifier.fillMaxWidth()) { Text("Restore ZIP backup") }
-            HorizontalDivider()
+    ModalBottomSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+            ToggleRow("Help organize my photos", enabled, model::setAi)
+            Text("Find cats, scenes, and text in photos. Everything stays on this phone.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (enabled && indexing.isNotEmpty() && indexing.all { it.state.isFinished } &&
+                indexing.any { it.state == WorkInfo.State.FAILED }) {
+                TextButton(model.ai::enqueue) { Text("Try organizing again") }
+            }
             ToggleRow("Use a still Mimi", quiet, model::preferStill)
             HorizontalDivider()
-            Text("Local intelligence", style = MaterialTheme.typography.titleLarge)
-            Text("Find scenes and review suggested tags. The optional model runs on this phone.")
-            Text("Model download: 88.4 MB")
-            ToggleRow("Enable local intelligence", enabled, model::setAi)
-            if (enabled) {
-                val downloadWork = download.find { !it.state.isFinished } ?: download.firstOrNull()
-                val indexWork = indexing.find { !it.state.isFinished } ?: indexing.firstOrNull()
-                val active = if (!installed) downloadWork else indexWork
-                val fraction = active?.progress?.getFloat("fraction", -1f) ?: -1f
-                Text(when {
-                    active?.state == WorkInfo.State.FAILED -> active.outputData.getString("message") ?: "Intelligence needs a retry."
-                    !installed && active?.state == WorkInfo.State.RUNNING -> "Downloading public model files…"
-                    !installed -> "Waiting for model download."
-                    active?.state == WorkInfo.State.RUNNING -> "Indexing your library on this phone…"
-                    else -> "Model installed. Search works offline."
-                })
-                if (fraction in 0f..1f && active?.state == WorkInfo.State.RUNNING) {
-                    LinearProgressIndicator(progress = { fraction }, Modifier.fillMaxWidth())
-                }
-                if (active?.state == WorkInfo.State.FAILED) TextButton(model.ai::enqueue) { Text("Retry") }
-            }
-            if (installed) TextButton(onClick = { remove = true }) { Text("Remove intelligence files") }
+            Text("Backups", style = MaterialTheme.typography.titleLarge)
+            OutlinedButton(export, Modifier.fillMaxWidth()) { Text("Export my library") }
+            OutlinedButton(restore, Modifier.fillMaxWidth()) { Text("Restore ZIP backup") }
         }
-    }, confirmButton = { TextButton(dismiss) { Text("Done") } })
-    if (remove) ConfirmDelete("Remove local intelligence?", "This removes the model and local visual index.",
-        { remove = false }, { remove = false; model.removeAi() })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReviewPets(group: PetGroup, library: LibrarySnapshot, store: LibraryStore, close: () -> Unit,
+    onSave: (Set<String>, String?) -> Unit) {
+    val existing = library.cats.firstOrNull { it.id == group.suggestedCatId }
+    var name by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf(ArrayList(group.memoryIds)) }
+    val photos = library.photos.filter { it.id in group.memoryIds }
+    ModalBottomSheet(onDismissRequest = close) {
+        LazyColumn(contentPadding = PaddingValues(19.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text(existing?.let { "Could this be ${it.name}?" } ?: "A familiar face",
+                    style = MaterialTheme.typography.headlineMedium)
+                Text("Keep the photos that belong together.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(photos, key = Memory::id) { photo ->
+                ToggleRow(photo.caption.ifBlank { "Photo from ${(photo.capturedAt ?: photo.importedAt).take(10)}" },
+                    photo.id in selected, { checked ->
+                        selected = ArrayList(if (checked) selected + photo.id else selected - photo.id)
+                    }, thumbnail = {
+                        MemoryImage(store, photo, Modifier.size(55.dp).clip(MaterialTheme.shapes.small))
+                    })
+            }
+            if (existing == null) item { EditorField("What’s their name?", name, { name = it.take(100) }) }
+            item {
+                Button(onClick = { onSave(selected.toSet(), if (existing == null) name else null) },
+                    Modifier.fillMaxWidth(), enabled = selected.isNotEmpty() && (existing != null || name.isNotBlank())) {
+                    Text(if (existing == null) "Make their profile" else "Add to ${existing.name}")
+                }
+                TextButton(onClick = { onSave(emptySet(), null) }) { Text("Dismiss suggestion") }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TrashSheet(photos: List<Memory>, store: LibraryStore, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf<Memory?>(null) }
+    ModalBottomSheet(onDismissRequest = close) {
+        LazyColumn(contentPadding = PaddingValues(19.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { Text("Recently deleted", style = MaterialTheme.typography.headlineMedium) }
+            if (photos.isEmpty()) item { Text("Nothing to recover.") }
+            items(photos, key = Memory::id) { memory ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    MemoryImage(store, memory, Modifier.size(51.dp).clip(MaterialTheme.shapes.small))
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(memory.caption.ifBlank { memory.fileName }, maxLines = 1)
+                        FlowRow {
+                            TextButton(onClick = { scope.launch { store.restoreTrash(memory) } }) { Text("Restore") }
+                            TextButton(onClick = { confirm = memory }) { Text("Delete permanently") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    confirm?.let { memory ->
+        ConfirmDelete("Delete permanently?", "The original stored in Mewseum will be removed.", { confirm = null }) {
+            confirm = null
+            scope.launch { store.delete(memory) }
+        }
+    }
 }
 
 @Composable
@@ -313,10 +460,12 @@ private fun ChooseCats(cats: List<Cat>, selection: List<String>, change: (ArrayL
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+private fun ToggleRow(label: String, checked: Boolean, change: (Boolean) -> Unit,
+    thumbnail: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
         value = checked, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {
+        if (thumbnail != null) { thumbnail(); Spacer(Modifier.width(10.dp)) }
         Text(label, Modifier.weight(1f))
         Switch(checked, onCheckedChange = null)
     }

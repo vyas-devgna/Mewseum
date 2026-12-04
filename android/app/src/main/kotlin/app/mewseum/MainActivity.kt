@@ -82,7 +82,11 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     val issues = MutableStateFlow<List<String>>(emptyList())
     val shortcut = MutableStateFlow<Shortcut?>(null)
     val ai = Intelligence(application)
+    internal val petGroups = store.observePetGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val trash = store.dao.observeTrash().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private var active: Job? = null
+
+    init { edit { ai.prepare() } }
 
     fun completeSetup(name: String) = edit {
         if (name.isNotBlank() && store.dao.cats().none { it.name == name.trim() }) {
@@ -96,12 +100,6 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     fun setAi(enabled: Boolean) = edit {
         preferences.edit { it[aiEnabledKey] = enabled }
         if (enabled) ai.enqueue() else ai.pause()
-    }
-
-    fun removeAi() = edit {
-        preferences.edit { it[aiEnabledKey] = false }
-        ai.remove()
-        notice.value = "Intelligence storage cleared."
     }
 
     fun import(uris: List<Uri>, finished: () -> Unit = {}) = runWork("Adding memories", finished) {
