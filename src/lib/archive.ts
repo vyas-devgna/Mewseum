@@ -2,7 +2,7 @@ import { Zip, ZipPassThrough, strToU8, strFromU8, unzip, type Unzipped } from 'f
 import type { AnalysisObservation, CatProfile, CollectionRecord, PhotoRecord } from '../types';
 import { getDatabase, notifyLibraryChange } from './db';
 import { MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, prepareMedia, sha256 } from './images';
-import { cleanTags } from './search';
+import { cleanTags, collectionPhotos } from './search';
 
 const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
@@ -24,17 +24,63 @@ interface Manifest {
   photos: ExportedPhoto[]; cats: CatProfile[]; collections: CollectionRecord[];
 }
 
+export interface ArchiveExportOptions {
+  /** Omit for a full backup. A selection contains only these originals. */
+  photoIds?: readonly string[];
+  onProgress?: (complete: number, total: number) => void;
+}
+
 /** Stream unchanged originals into a standard ZIP. Secrets and demo pictures are excluded. */
-export async function exportArchive(options: { onProgress?: (complete: number, total: number) => void } = {}): Promise<Blob> {
+export async function exportArchive(options: ArchiveExportOptions = {}): Promise<Blob> {
+  const requested = options.photoIds === undefined ? undefined : [...new Set(options.photoIds)];
+  if (requested && !requested.length) throw new Error('Choose at least one photo or video to export.');
+  if (requested && (requested.length > 10000 || requested.some((id) => !validId(id)))) throw new Error('Choose up to 10,000 valid photos and videos to export.');
   const db = await getDatabase();
   const tx = db.transaction(['photos', 'cats', 'collections'], 'readonly');
-  const [photos, cats, collections] = await Promise.all([tx.objectStore('photos').getAll(), tx.objectStore('cats').getAll(), tx.objectStore('collections').getAll()]);
+  const [records, allCats, allCollections] = await Promise.all([
+    requested ? Promise.all(requested.map((id) => tx.objectStore('photos').get(id))) : tx.objectStore('photos').getAll(),
+    tx.objectStore('cats').getAll(),
+    tx.objectStore('collections').getAll(),
+  ]);
   await tx.done;
+  if (requested && records.some((photo) => !photo || (photo as { isDemo?: boolean }).isDemo === true)) {
+    throw new Error('Some selected originals are no longer available. Refresh the gallery and try again.');
+  }
+  let photos = records.filter((photo): photo is PhotoRecord => Boolean(photo) && (photo as { isDemo?: boolean }).isDemo !== true);
+  let cats = allCats;
+  let collections = allCollections;
+  if (requested) {
+    const selectedIds = new Set(photos.map((photo) => photo.id));
+    const existingCatIds = new Set(allCats.map((cat) => cat.id));
+    photos = photos.map((photo) => ({ ...photo, catIds: photo.catIds.filter((id) => existingCatIds.has(id)) }));
+    collections = allCollections.flatMap((collection) => {
+      const matches = collectionPhotos(collection, photos);
+      if (!matches.length) return [];
+      const ruleValid = collection.rule?.catIds?.every((id) => existingCatIds.has(id)) ?? true;
+      return [{
+        ...collection,
+        // A broken identity rule must not become a broader rule on recovery.
+        rule: ruleValid ? collection.rule : undefined,
+        photoIds: ruleValid ? collection.photoIds.filter((id) => selectedIds.has(id)) : matches.map((photo) => photo.id),
+        excludedPhotoIds: collection.excludedPhotoIds.filter((id) => selectedIds.has(id)),
+      }];
+    });
+    const relevantCats = new Set([
+      ...photos.flatMap((photo) => photo.catIds),
+      ...collections.flatMap((collection) => collection.rule?.catIds ?? []),
+      ...allCats.filter((cat) => cat.coverPhotoId && selectedIds.has(cat.coverPhotoId)).map((cat) => cat.id),
+    ]);
+    cats = allCats.filter((cat) => relevantCats.has(cat.id)).map((cat) => ({
+      ...cat,
+      coverPhotoId: cat.coverPhotoId && selectedIds.has(cat.coverPhotoId) ? cat.coverPhotoId : undefined,
+    }));
+  }
   if (photos.length > 10000 || cats.length > 1000 || collections.length > 1000) {
     throw new Error('This archive exceeds the current backup record limit. Download originals individually for now.');
   }
-  if (photos.reduce((sum, photo) => sum + photo.byteSize, 0) > MAX_ARCHIVE_BYTES - MAX_MANIFEST_BYTES) {
-    throw new Error('This archive is larger than the current 512 MB export limit. Download originals individually while a larger backup is prepared.');
+  const originalBytes = photos.reduce((sum, photo) => sum + photo.original.size, 0);
+  if (originalBytes > MAX_ARCHIVE_BYTES - MAX_MANIFEST_BYTES) {
+    throw new Error('This archive is larger than the 512 MB export limit. Export a smaller selection or download originals individually.');
   }
   const exportedPhotos: ExportedPhoto[] = photos.map(({ original: _original, preview: _preview, ...photo }) => ({
     ...photo, originalPath: `originals/${photo.id}.${({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' } as Record<string, string>)[photo.mimeType] ?? 'img'}`,
@@ -42,41 +88,59 @@ export async function exportArchive(options: { onProgress?: (complete: number, t
   const manifest: Manifest = { format: 'mewseum-archive', version: 1, exportedAt: new Date().toISOString(), photos: exportedPhotos, cats, collections };
   const manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
   if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error('The archive metadata exceeds the current 4 MB backup limit. Download originals individually for now.');
-  const estimatedBytes = photos.reduce((sum, photo) => sum + photo.byteSize, 0) + manifestBytes.length
+  const estimatedBytes = originalBytes + manifestBytes.length
     + exportedPhotos.reduce((sum, photo) => sum + photo.originalPath.length * 2 + 128, 256);
   if (estimatedBytes > MAX_ARCHIVE_BYTES) throw new Error('This archive exceeds the current 512 MB backup limit. Download originals individually for now.');
-  const chunks: BlobPart[] = [];
+  // Make Blob parts as output arrives instead of retaining a second archive's
+  // worth of JS ArrayBuffers until the final Blob constructor. The browser
+  // still owns the complete output's backing storage: this is not a disk sink.
+  const chunks: Blob[] = [];
+  let writtenBytes = 0;
+  let zipError: Error | undefined;
   let fail: (error: Error) => void = () => {};
   let finish: (value: Blob) => void = () => {};
   const result = new Promise<Blob>((resolve, reject) => { finish = resolve; fail = reject; });
   const zip = new Zip((error, data, final) => {
-    if (error) { fail(error); return; }
-    chunks.push(new Uint8Array(data).buffer);
+    if (error) { zipError = error; return; }
+    if (zipError) return;
+    writtenBytes += data.byteLength;
+    if (writtenBytes > MAX_ARCHIVE_BYTES) { zipError = new Error('The completed archive exceeds the current 512 MB backup limit.'); return; }
+    chunks.push(new Blob([new Uint8Array(data).buffer]));
     if (final) {
       const archive = new Blob(chunks, { type: 'application/zip' });
-      if (archive.size > MAX_ARCHIVE_BYTES) fail(new Error('The completed archive exceeds the current 512 MB backup limit.'));
-      else finish(archive);
+      finish(archive);
     }
   });
   try {
     const metadata = new ZipPassThrough('manifest.json');
     zip.add(metadata);
     metadata.push(manifestBytes, true);
+    if (zipError) throw zipError;
     for (let index = 0; index < photos.length; index++) {
       const entry = new ZipPassThrough(exportedPhotos[index].originalPath);
       zip.add(entry);
       const reader = photos[index].original.stream().getReader();
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        entry.push(chunk.value);
+      let fullyRead = false;
+      try {
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) { fullyRead = true; break; }
+          entry.push(chunk.value);
+          if (zipError) throw zipError;
+        }
+      } finally {
+        if (!fullyRead) await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
       entry.push(new Uint8Array(0), true);
+      if (zipError) throw zipError;
       options.onProgress?.(index + 1, photos.length);
     }
     zip.end();
+    if (zipError) throw zipError;
   } catch (error) {
     zip.terminate();
+    chunks.length = 0;
     fail(error instanceof Error ? error : new Error('The archive could not be exported.'));
   }
   return result;

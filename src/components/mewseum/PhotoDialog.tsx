@@ -9,6 +9,7 @@ import {
   RiHeartLine,
   RiLink,
   RiMagicLine,
+  RiShareLine,
 } from '@remixicon/react';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
@@ -78,6 +79,13 @@ function PhotoEditor({ photo, cats, onClose, onAnalyze, analyzing }: PhotoDialog
   const operationPending = useRef(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  async function shareOriginal() {
+    const file = new File([record.original], record.fileName, { type: record.mimeType });
+    if (!navigator.share || !navigator.canShare?.({ files: [file] })) { toast.info('File sharing is not available in this browser. Use Download to keep the original.'); return; }
+    try { await navigator.share({ files: [file], title: record.caption || record.fileName }); }
+    catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) toast.error('Could not share this file. Try downloading the original.'); }
+  }
+
   // Originals are immutable. Keep the URL stable through metadata refreshes;
   // use the original GIF so an animated picture still moves in its detail view.
   const [displayBlob] = useState(() => photo.mimeType === 'image/gif' ? photo.original : photo.preview);
@@ -277,15 +285,10 @@ function PhotoEditor({ photo, cats, onClose, onAnalyze, analyzing }: PhotoDialog
                   {record.favorite ? 'Favorited' : 'Favorite'}
                 </Button>
                 <Button variant="secondary" className="min-h-11" leadingIcon={RiDownload2Line} onClick={downloadOriginal}>Download</Button>
+                {typeof navigator.share === 'function' && <Button variant="secondary" className="col-span-2 min-h-11" leadingIcon={RiShareLine} onClick={shareOriginal}>Share original</Button>}
               </div>
               <p className="muted text-body-2-regular" role="status">
-                {record.storageStatus === 'backed-up' && record.cloudId
-                  ? 'On this device · Cloud backup complete'
-                  : record.storageStatus === 'uploading'
-                    ? 'On this device · Backing up…'
-                    : record.storageStatus === 'error'
-                      ? 'On this device · Cloud backup needs attention'
-                      : 'Saved on this device'}
+                Saved on this device · Original quality
               </p>
             </div>
 

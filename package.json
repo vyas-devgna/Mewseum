@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --import tsx --test tests/local/*.test.ts worker/test/cloud-client.test.ts",
+    "test": "node --import tsx --test tests/local/*.test.ts worker/test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -15,6 +15,7 @@
     "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource-variable/lora": "^5.3.0",
     "@fontsource-variable/nunito": "^5.3.0",
+    "@huggingface/transformers": "4.3.2",
     "@remixicon/react": "^4.9.0",
     "fflate": "^0.8.2",
     "idb": "^8.0.0",

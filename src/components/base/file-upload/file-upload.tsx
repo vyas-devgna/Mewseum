@@ -8,7 +8,10 @@ import {
   RiFileImageLine,
   RiFileTextLine,
   RiUploadCloud2Line,
+  RiCameraLine,
+  RiVideoLine,
 } from "@remixicon/react";
+import { Button } from "@/components/base/buttons/button";
 import { cx } from "@/utils/cx";
 
 /**
@@ -349,4 +352,13 @@ export function FileUpload({
       </div>
     </div>
   );
+}
+
+/** Native Android camera capture, with the ordinary picker as the browser fallback. */
+export function MediaCapture({ kind, disabled, onCapture }: { kind: 'photo' | 'video'; disabled?: boolean; onCapture: (files: File[]) => Promise<void> }) {
+  const input = useRef<HTMLInputElement>(null);
+  return <>
+    <input ref={input} type="file" accept={kind === 'photo' ? 'image/*' : 'video/*'} capture="environment" className="sr-only" tabIndex={-1} aria-label={kind === 'photo' ? 'Capture a cat photo' : 'Record a cat video'} disabled={disabled} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void onCapture(files); }} />
+    <Button variant="secondary" className="min-h-11" leadingIcon={kind === 'photo' ? RiCameraLine : RiVideoLine} disabled={disabled} onClick={() => input.current?.click()}>{kind === 'photo' ? 'Take a photo' : 'Record a video'}</Button>
+  </>;
 }

@@ -5,6 +5,7 @@ import { cleanTags, normalizeTag, collectionPhotos } from './search';
 
 export { LIBRARY_CHANGE_EVENT, getPreference, setPreference, deletePreference } from './db';
 export { exportArchive, restoreArchive } from './archive';
+export type { ArchiveExportOptions } from './archive';
 export { searchPhotos, collectionPhotos, visibleTags, curateExhibition } from './search';
 
 const unique = (values: readonly string[]) => [...new Set(values.filter((value) => typeof value === 'string' && value.length <= 100))];

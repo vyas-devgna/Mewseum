@@ -1,90 +1,67 @@
-# Deployment and PWA behaviour
+# Deployment and PWA behavior
 
 ## GitHub Pages
 
-Repository: `vyas-devgna/Mewseum`  
-Target URL: `https://vyas-devgna.github.io/Mewseum/`  
-Workflow: `.github/workflows/pages.yml`
+- Repository: `vyas-devgna/Mewseum`
+- Published URL: https://vyas-devgna.github.io/Mewseum/
+- Workflow: `.github/workflows/pages.yml`
+- Branch: `main`
 
-Before the first publication, the repository's **Settings → Pages → Build and deployment → Source** must be **GitHub Actions**. The repository's Actions settings must also permit the official actions used below. Source control access alone does not establish permission to change repository administration settings.
+Pages is configured for GitHub Actions and has deployed successfully. Pushes and manual runs on `main` validate the source, build `dist`, upload the artifact, and publish to the `github-pages` environment. Pull requests validate without publishing. Consult the workflow run for the commit you are reviewing; a successful earlier run does not establish that a later push is already live.
 
-The workflow checks pull requests and pushes to `main`. A successful push or manual run on `main` uploads `dist` and deploys it to the `github-pages` environment. Pull requests build and test but cannot publish. The deploy job alone receives `pages: write` and `id-token: write`; the normal build job has `contents: read` only. Checkout does not persist credentials.
+The build job uses read-only repository access. The deploy job alone receives `pages: write` and `id-token: write`; checkout does not persist credentials. Official Actions are pinned to immutable commits in the workflow. Node.js 24 and `npm ci --ignore-scripts` reproduce the locked dependency installation without an unused native Node ONNX download.
 
-### Why the workflow does not force-enable Pages
+If copying this project to another repository, enable **Settings → Pages → Source: GitHub Actions**. The default workflow token does not enable Pages administration. Do not add deployment credentials to source or frontend variables.
 
-The official `actions/configure-pages` input documents that `enablement: true` requires a token other than the standard `GITHUB_TOKEN`. A suitable GitHub App needs administration and Pages write permissions; an appropriately scoped personal token is another supported route. The workflow deliberately uses normal Pages deployment permissions and gives a clear setup error when Pages is disabled.
+## Build path and app identity
 
-If the first run fails at **Check Pages configuration**, select **GitHub Actions** in the repository's Pages settings and rerun the failed workflow. Do not add a personal token to the source or broaden unrelated permissions as a workaround.
+Production defaults to `/Mewseum/`, including its capital M. Development defaults to `/`. The manifest id, start URL, scope, icons, and service-worker registration follow the configured base. Override `VITE_BASE_PATH` only when intentionally changing the hosting path; changing app identity/scope affects installations. Components use `import.meta.env.BASE_URL` for artwork.
 
-Official reference: https://github.com/actions/configure-pages/blob/v6.0.0/action.yml
+`VITE_API_URL` remains a historical public configuration variable for archived cloud-client code; the current local AI module uses pinned public asset origins in `src/local-ai.shared.ts`. Do not place secrets in any `VITE_` variable.
 
-### Action versions
+## Service worker and storage
 
-These official release tags and commit references were resolved through GitHub on 4 December 2026. Workflows pin the full immutable commit SHA.
+`vite-plugin-pwa` generates a Workbox service worker. It precaches app scripts, styles, fonts, icons, and shipped artwork. It does not cache private API responses or user videos in the app-shell cache. Imported originals and previews live in IndexedDB. The optional local model/runtime has a separate versioned public Cache Storage cache managed by local AI code.
 
-| Action | Release | Commit |
-| --- | --- | --- |
-| `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
-| `actions/setup-node` | v7.2.0 | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
-| `actions/configure-pages` | v6.0.0 | `45bfe0192ca1faeb007ade9deae92b16b8254a0d` |
-| `actions/upload-pages-artifact` | v5.0.0 | `fc324d3547104276b827a68afc52ff2a11cc49c9` |
-| `actions/deploy-pages` | v5.0.1 | `368f82528645a54fb793d4d04e342629a3f51346` |
+Updates use prompt mode, allowing an explicit reload after edits/imports finish. Build-cache cleanup does not delete the application database. The service worker is disabled in the dev server; install/offline acceptance checks must use a production build over HTTPS or localhost. A manifest and successful build alone are not proof that every browser can install the app.
 
-## Build path and public configuration
+`usePwa` in `src/pwa.ts` is mounted once. It exposes install availability, standalone status, explicit update handling, offline-ready state, and registration errors. Browser camera inputs and outbound Web Share are feature detected. **Inbound Android Web Share Target, native background indexing, MediaSession integration, and native Android widgets are not implemented in this PWA checkpoint.** The Android handoff includes native sharing and lifecycle work.
 
-The default production base is `/Mewseum/`, including its capital M. The manifest's identifier, start URL, scope, icons, and service-worker registration use the same path. Local development defaults to `/`.
+Fresh storage opens onboarding with zero saved media/profiles. Existing libraries bypass onboarding to preserve user work. The optional cat-name step creates only the user’s chosen profile; no demonstration photos are seeded. AI is off by default.
 
-Set the repository's public Actions variable `VITE_BASE_PATH` when deploying under a different path or a custom root domain. Set `VITE_API_URL` to the supporting API URL if overriding the application's default. These are public build-time values, not secrets. Changing the base path can change the installed application's identity; plan that migration deliberately.
+## Cloudflare public CDN
 
-Do not hard-code `/art/...` in UI components. Use `import.meta.env.BASE_URL` so images, icons, and the application work under the repository subpath.
+Origin: https://mewseum-api.vyasdevgna.workers.dev
 
-## Service-worker policy
+Current entry point: `worker/src/index.mjs`. The deployment has no AI, D1, or R2 binding and no scheduled job. Only fixed public model/runtime GET/HEAD downloads and health/capability responses are active. Retired private endpoints return HTTP 410 without reading bodies. Historical vault code is archived and must not be reconnected.
 
-`vite-plugin-pwa` generates the manifest and Workbox service worker. It precaches the application shell, bundled scripts/styles/fonts, and shipped artwork. Private API responses are not registered for runtime caching. Imported photo originals remain in the application's IndexedDB storage, separate from Workbox's build cache.
+The Pages workflow needs no Cloudflare token. `worker/deploy.mjs` deploys the CDN separately using a securely provided `CLOUDFLARE_API_TOKEN`. See [cloud-api.md](cloud-api.md) for exact allowed routes, live verification, and historical resources retained without active bindings.
 
-Registration uses **prompt** mode. A new version waits for a deliberate update action rather than reloading while someone edits or imports. Old build precaches are cleaned after activation; application IndexedDB databases are not part of that cleanup.
+## Local AI boundary
 
-The service worker is disabled in the development server to avoid stale development assets. Test the built preview over localhost or deploy over HTTPS. Browser support and installation UI differ; the presence of a manifest does not guarantee that every browser emits an install event.
+TinyCLIP and its runtime are opt-in and total 54,840,463 decoded artifact bytes, approximately 55 MB, plus app files. Image/text inference executes in a dedicated browser worker; video indexing uses a single poster. Confirmed tags, captions, and cat identities remain under user control. The queue runs while the app can execute and may be suspended by the browser; it is not an OS background service.
 
-### UI hook
+The production build, numerical tests, and public file integrity checks pass. Browser inference, offline inference, thermal/memory behavior, and Android acceleration require the checks in [local-ai.md](local-ai.md). The build currently emits a large runtime WASM artifact outside the shell precache; verify actual download/cache behavior on the target browser before making bandwidth or offline-performance claims.
 
-Import `usePwa` from `src/pwa.ts` and mount it once in the application root. It returns:
+## Media and migration
 
-- `canInstall`: a browser installation prompt is available.
-- `isStandalone`: the app is installed/running in standalone mode.
-- `isIOS`: an iPhone/iPad-like browser environment was detected.
-- `requiresManualInstall`: no native prompt is currently available and the app is not standalone.
-- `install()` / `requestInstall()`: resolves to `accepted`, `dismissed`, or `unavailable`.
-- `updateAvailable`, `applyUpdate()`, and `dismissUpdate()`.
-- `offlineReady`, `dismissOfflineReady()`, and `registrationError`.
+See [MEDIA.md](../src/lib/MEDIA.md) for import validation, duplicate behavior, supported formats, video posters, and storage semantics. ZIP v1 supports full and selected exports with original bytes and relationships. Prefs, embeddings, model files, and queue state are excluded. Restore is additive, checksum validated, and atomic, but decoding and memory limits are browser dependent.
 
-The app should disable **Update** while saving/importing, and offer browser-specific manual installation instructions when no install prompt is available. A dismissed prompt is single-use; the browser controls whether it offers another.
+For native Android, implement the ZIP import bridge before asking users to migrate. Keep originals byte-identical, validate checksums, preserve manual metadata, and regenerate local indexes. Follow [ANDROID_NATIVE_HANDOFF.md](ANDROID_NATIVE_HANDOFF.md).
 
-The curator animation has a static image alternative for reduced motion. PWA icons include 192/512 PNGs and a maskable 512 PNG with generous space around the cat illustration.
+## Release acceptance still needed
 
-Reference documentation:
+- Fresh install, skipped/completed onboarding, zero-content state, and persistent user-created data on physical Android.
+- Actual image/video import, playback, sharing, original export, ZIP restore, and codec compatibility.
+- Installability, app updates, cold offline launch, storage pressure, and interrupted imports.
+- Real local AI image/text inference, public-only network traffic, cached offline inference, interrupted download recovery, and low-memory device performance.
+- Keyboard/TalkBack, reduced motion, small screens, large font sizes, and navigation/lifecycle behavior.
 
+These are explicit continuation tasks, not claims of completed device validation.
+
+## Official deployment references
+
+- https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages
+- https://github.com/actions/configure-pages/blob/v6.0.0/action.yml
 - https://vite-pwa-org.netlify.app/frameworks/react
 - https://vite-pwa-org.netlify.app/guide/service-worker-strategies-and-behaviors
-- https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages
-
-## Cloudflare API is deployed separately
-
-API endpoint: `https://mewseum-api.vyasdevgna.workers.dev`
-
-The frontend workflow needs no Cloudflare token. API source, deployment metadata, schema, and tests live under `worker/`; the initial API was deployed through the connected Cloudflare account. `worker/deploy.mjs` supports a separately authorized deployment using `CLOUDFLARE_API_TOKEN` supplied securely in the environment. Credentials never belong in frontend configuration.
-
-Consult `docs/cloud-api.md` and `/v1/capabilities` before enabling UI actions. The current deployment has D1 metadata sync and optional image analysis; R2 is not activated, so **original photo backup is unavailable**. Metadata sync must never be labelled as a complete photo backup.
-
-Changing the frontend's hosted origin also requires updating the Worker's allowed-origin configuration. GitHub Pages paths share the `https://vyas-devgna.github.io` origin; CORS origin rules do not include the `/Mewseum/` path. Authentication remains necessary because CORS alone does not authorize access.
-
-## Verification checklist for a release
-
-1. Run type checks, local data tests, Worker tests, and the production build.
-2. Confirm the generated manifest uses the intended base path and that both icon sizes load.
-3. Open the production build in a supporting browser, let precaching finish, and confirm the app shell reopens offline.
-4. Import a picture, reload, export it, and check that its original bytes survive.
-5. Confirm cloud requests are not present in Workbox caches and that capability-dependent actions are correctly labelled.
-6. Publish only from a successful `main` build and inspect the resulting Pages deployment URL.
-
-Install and offline checks must be exercised in a real browser. A successful TypeScript build alone does not establish those behaviours.

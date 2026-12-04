@@ -193,7 +193,7 @@ test('a mocked codec failure reports a useful error, frees URLs, and stores noth
   assert.equal(decoder.plays, 0);
 });
 
-test('a missing container duration is not invented and short clips seek within their duration', async (t) => {
+test('a missing container duration is not invented', async (t) => {
   const decoder = installVideoDecoder(t, { duration: Infinity });
   const unknown = await prepareMedia(mp4File(), 'cat.mp4');
   assert.equal(unknown.duration, undefined);
@@ -207,13 +207,13 @@ test('very short videos seek before their end', async (t) => {
   assert.equal(decoder.posters[0].time, 0.02);
 });
 
-test('video archives restore original bytes, duration, tags, cat assignments and collections', async (t) => {
+test('selected video archives restore original bytes, duration, tags, cat assignments and collections', async (t) => {
   installVideoDecoder(t);
   const video = (await importFiles([mp4File()])).imported[0];
   const cat = await createCat({ name: 'Mochi', coverPhotoId: video.id });
   await updatePhoto(video.id, { catIds: [cat.id], caption: 'The afternoon zoomies', tags: ['zoomies'] });
   const collection = await createCollection({ name: 'Tiny movies', photoIds: [video.id] });
-  const archive = await exportArchive();
+  const archive = await exportArchive({ photoIds: [video.id] });
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   const manifest = JSON.parse(strFromU8(contents['manifest.json']));
   assert.match(manifest.photos[0].originalPath, /\.mp4$/);

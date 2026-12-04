@@ -1,9 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@fontsource-variable/dm-sans';
-import '@fontsource-variable/nunito';
-import '@fontsource-variable/caveat';
 import '@/styles/globals.css';
+import '@/fonts.css';
 import '@/index.css';
 import { DirectionProvider } from '@/components/foundations/direction/direction';
 import App from './App';

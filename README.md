@@ -1,68 +1,45 @@
 # Mewseum
 
-A beautifully kept home for every cat you love. Mewseum is a mobile-friendly, installable photo-archive PWA with an editorial cream-and-espresso design, deliberate photo imports, cat profiles, collections, and a small animated curator.
+A cute, mobile cat photo and video album. The current app is an installable React PWA with local storage, cat profiles, albums, a small animated companion named Mimi, and optional on-device intelligence.
 
-**Development release:** this repository contains the first working product foundation. It is not a claim of universal cat recognition, guaranteed background photo backup, or production-scale validation.
+- **App:** https://vyas-devgna.github.io/Mewseum/
+- **Source:** https://github.com/vyas-devgna/Mewseum
+- **Continue as native Android:** [Codex handoff](docs/ANDROID_NATIVE_HANDOFF.md)
 
-## App and supporting API
+## Current checkpoint
 
-- GitHub Pages deployment target: **https://vyas-devgna.github.io/Mewseum/**
-- Cloudflare API: **https://mewseum-api.vyasdevgna.workers.dev**
-- API health: `/v1/health`
-- Runtime capability flags: `/v1/capabilities`
+Fresh installs start with **zero photos, zero videos, and no sample cat profiles**. Three short onboarding steps introduce the app, allow an optional first cat name, and offer an optional local AI download. Setup can be skipped. AI is off until the user chooses it.
 
-The Pages URL is published by the repository's Actions workflow once Pages is enabled with **GitHub Actions** as its source. Consult the workflow run and deployment status for the current published commit.
+The mobile interface uses a warm cream, rose, and butter palette, bottom navigation, large touch targets, bottom sheets, original cartoon artwork, and Mimi’s blink GIF. Reduced-motion preferences show a still image. Historical generated photo assets remain in the repository for reference; they do not populate a new library.
 
-## What the release is built around
+### Albums and media
 
-- Original photo blobs stored locally in IndexedDB, with SHA-256 duplicate handling and separate previews.
-- Cat profiles, captions, favourites, tags, collections, and metadata search.
-- Archive export/import with original files and a manifest.
-- Private recovery-key vaults for optional cloud metadata sync.
-- Opt-in descriptive image suggestions through Cloudflare Workers AI when the API reports that capability.
-- A web manifest, standalone display mode, install helper, and a service worker that precaches the application shell and shipped artwork.
-- Original imagegen demonstration photography and a real looping GIF, with a reduced-motion still image.
+- Import images and videos, retain original bytes, create smaller gallery previews, and detect exact duplicates using SHA-256.
+- Browse by media type, date, cat, favorites, or collection. The grid uses image previews and video posters, with batches of 40 items.
+- Create cat profiles, manual albums, and smart collections. Select several memories to add to an album, remove from an album, favorite, or export.
+- Edit captions, tags, source links, and cat assignments. Suggested tags remain reviewable and separate from user-confirmed tags.
+- Search stored metadata; optional local visual search uses image/text embeddings.
+- Open videos with native playback controls and no autoplay. Capture through supported browser camera inputs and share originals through a supported native sharing sheet.
+- Export the full library or a selection as a ZIP, and restore validated archives. Originals and their relationships are preserved.
 
-The sample cats Biscuit and Miso are generated demonstration artwork. They are labelled separately from a personal collection and do not demonstrate learned cat-identity accuracy. See [artwork provenance](docs/asset-provenance.md).
+### Local intelligence and Cloudflare
 
-## Storage and intelligence: precise current boundaries
+**No Cloudflare AI, cloud inference, or cloud library synchronization is used by the current app.** Cloudflare serves only fixed public model/runtime assets and health/capability responses. Retired private API routes return HTTP 410; the deployed Worker has no AI, D1, or R2 binding.
 
-**Local originals are not a cloud backup.** Browser storage can be cleared or evicted, so export an archive for a separate durable copy. Installing the PWA does not change that distinction.
+The optional TinyCLIP model runs in a browser Web Worker through Transformers.js. Pinned model and runtime files total **54,840,463 bytes (about 55 MB)**, excluding app files; compressed network transfer can be smaller. Once cached, the intended inference path is local. The persisted queue runs while the app is open and can be paused or retried. Video analysis uses one poster frame, not motion, speech, or the complete clip. Cat identity remains manually assigned.
 
-The deployed Cloudflare account does not currently have R2 activated. Consequently, the API reports **`originalBackup: false`**. Metadata synchronization can preserve supported records, but the original photo files remain on the device. The Worker includes bounded R2 support for a later configured deployment; no R2 activation or billing upgrade is implied by the source code.
+The implementation, numerical tests, public CDN downloads, and production build have been checked. **Real browser inference, low-memory phone behavior, and physical Android performance remain unverified.** See [local AI details and acceptance checks](docs/local-ai.md). Do not treat this checkpoint as a completed native Android app or a verified AI release.
 
-Cloud image analysis is explicitly requested and produces descriptive suggestions. The current API does not provide individual-cat biometric identification or image-embedding semantic search. Confirmed user metadata remains authoritative. The service is not described as zero-knowledge end-to-end encrypted storage.
+## Development
 
-See [Cloudflare API documentation](docs/cloud-api.md) for authentication, quotas, exact routes, and current capabilities.
-
-## Local development
-
-Use Node.js 24 and the committed npm lockfile.
+Use Node.js 24 and the committed lockfile:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 
-The development server uses `/` by default. To exercise the Pages path:
-
-```sh
-VITE_BASE_PATH=/Mewseum/ npm run build
-npm run preview
-```
-
-Open the preview at `/Mewseum/`. Service-worker registration is disabled in the development server; validate offline/install behaviour against a production build on HTTPS or localhost.
-
-### Public build configuration
-
-| Variable | Purpose |
-| --- | --- |
-| `VITE_BASE_PATH` | Application path; production defaults to `/Mewseum/`, local development to `/` |
-| `VITE_API_URL` | Public supporting API URL; contains no secret |
-
-All `VITE_` variables are embedded in browser code. Access tokens, recovery keys, and Cloudflare deployment credentials must never be placed in these variables.
-
-## Checks
+`--ignore-scripts` avoids downloading an unused Node-native ONNX Runtime dependency during installation; the browser uses its pinned web runtime. It is also used by CI.
 
 ```sh
 npm run typecheck
@@ -71,20 +48,44 @@ node --test worker/test/*.test.mjs
 npm run build
 ```
 
-The GitHub Actions workflow runs these checks before publishing. Pull requests are checked without receiving Pages deployment permissions.
+At this checkpoint, 45 app/local and historical client tests and 18 Worker tests passed (4 current CDN tests plus 14 archived API tests). The production build passed. These checks cover implementation behavior, not physical-device certification.
 
-## Install and updates
+The development server uses `/`. Production defaults to `/Mewseum/`. To inspect the production build:
 
-On supporting browsers, the app's install action opens the browser's install prompt. Other browsers may expose installation in their browser menu. On iPhone/iPad, open the site in Safari and use the Share menu's **Add to Home Screen** action.
+```sh
+npm run build
+npm run preview
+```
 
-App updates are offered as a deliberate reload. The service worker manages build assets only; an update does not delete the photo database. Save or finish an import before accepting an update.
+Open `/Mewseum/` on the preview host. Service workers are disabled in development, so offline/install testing requires a production build on localhost or HTTPS.
 
-Offline access covers the cached app and locally saved records/files. Cloud synchronization and image analysis still need a network connection. This PWA does not silently scan the entire camera roll or promise continuous work while the browser is closed.
+## Import and archive boundaries
 
-## Design and implementation
+| Media | Formats | Per-file limit |
+| --- | --- | --- |
+| Images | JPEG, PNG, WebP, GIF | 20 MiB |
+| Videos | MP4, WebM, MOV, with a codec the browser can decode | 100 MiB |
 
-React 19, TypeScript, Vite, Tailwind CSS, and React Aria/BoardUI provide the UI foundation. The project follows the user's [UI Libraries skill](https://github.com/vyas-devgna/ui-libraries-skill), using a consistent primitive system and custom photograph/exhibition compositions.
+Imports accept up to 100 files per batch. HEIC requires a JPEG export. File signatures and decoding are checked; file extensions alone do not establish compatibility. There is no video transcoding service.
 
-Cloudflare Workers and D1 support the optional cloud features. The frontend is deployed through GitHub Pages and GitHub Actions; it does not require Cloudflare to serve the static application.
+ZIP v1 preserves originals, checksums, captions, tags, cats, and collection relationships. Selected exports include relevant metadata only. Preferences, model files, embeddings, and local queues are excluded; a native app should reindex after migration. The nominal archive ceiling is 512 MiB, with a 4 MiB manifest limit. Export streams source blobs into ZIP entries, but the resulting archive and restore still consume browser memory/storage; large phone-scale restores are unverified. Restore validates and prepares every file before committing, so an unsupported codec aborts the whole restore. Originals can still be extracted using an ordinary ZIP tool.
 
-See [deployment instructions](docs/deployment.md) for first-time Pages setup, action pins, PWA scope, and API deployment separation.
+Browser storage is not a separate backup. Export a ZIP to keep a durable copy or migrate to Android. The app offers a persistent-storage request where supported.
+
+## Deployment and continuation
+
+The repository’s [GitHub Actions workflow](.github/workflows/pages.yml) validates pushes and deploys `main` to GitHub Pages. Pages has already deployed successfully through Actions. Pull requests run checks without publishing. Cloudflare’s public CDN is deployed separately and needs no credential in the frontend.
+
+Native Android development should start from [ANDROID_NATIVE_HANDOFF.md](docs/ANDROID_NATIVE_HANDOFF.md). It describes Kotlin/Jetpack Compose, local persistence and media ownership, on-device inference, ZIP migration, Android integrations, milestones, and acceptance checks. There is no Kotlin project or APK in this checkpoint.
+
+## Implementation references
+
+- [Android/Codex handoff](docs/ANDROID_NATIVE_HANDOFF.md)
+- [Deployment and PWA behavior](docs/deployment.md)
+- [Local intelligence](docs/local-ai.md)
+- [Cloudflare public CDN and retired APIs](docs/cloud-api.md)
+- [Media/storage implementation](src/lib/MEDIA.md)
+- [Design](docs/design.md) and [artwork provenance](docs/asset-provenance.md)
+- User-requested [UI Libraries skill](https://github.com/vyas-devgna/ui-libraries-skill)
+
+The web app uses React 19, TypeScript, Vite, Tailwind CSS, and React Aria/BoardUI. Installed source-owned primitives are extended for real application behavior. Native Android should carry over the visual identity and data rules using native Compose components.

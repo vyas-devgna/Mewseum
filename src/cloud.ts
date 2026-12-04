@@ -82,6 +82,7 @@ function verifyApiUrl() {
 
 async function api<T>(path: string, options: { method?: string; key?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
   verifyApiUrl();
+  if (import.meta.env?.PROD) throw new CloudError('Cloud processing is disabled. Update Mewseum to use on-device AI.', 'cloud_disabled', 410);
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), options.timeoutMs || 30_000);
   try {

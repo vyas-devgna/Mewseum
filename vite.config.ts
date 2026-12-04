@@ -18,6 +18,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base,
+    worker: { format: 'es' },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
     plugins: [
       react(),

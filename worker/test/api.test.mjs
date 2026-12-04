@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
-import worker, { LIMITS, sha256, parseSuggestion, validateSnapshot, readBounded } from '../src/index.mjs';
+// Regression coverage for the archived, undeployed v0 vault implementation.
+import worker, { LIMITS, sha256, parseSuggestion, validateSnapshot, readBounded } from '../archive/legacy-vault.mjs';
 
 const schema = await readFile(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
 const PNG = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);

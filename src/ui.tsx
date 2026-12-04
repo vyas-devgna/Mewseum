@@ -3,7 +3,7 @@ import { cx } from '@/utils/cx';
 import type { PhotoRecord } from './types';
 
 export const art = (name: string) => `${import.meta.env.BASE_URL}art/${name}`;
-export const formatBytes = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(0, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+export const formatBytes = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes < 1024 * 1024 ? `${Math.max(0, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 export function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
