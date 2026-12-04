@@ -79,6 +79,10 @@ val prepareModelAssets = tasks.register("prepareModelAssets") {
     }
 }
 
+val releaseSigning = listOf("MEWSEUM_KEYSTORE", "MEWSEUM_KEYSTORE_PASSWORD", "MEWSEUM_KEY_ALIAS", "MEWSEUM_KEY_PASSWORD")
+    .associateWith { name -> providers.environmentVariable(name).orElse(providers.gradleProperty(name)) }
+    .mapValues { (_, value) -> value.orNull }
+
 android {
     namespace = "app.mewseum"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -87,8 +91,19 @@ android {
         applicationId = "app.mewseum"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    testOptions {
+        screenshotTests.create("screenshotTest") {
+            engineVersion = "0.0.1-alpha16"
+            targetVariants.add("debug")
+            dependencies {
+                implementation("androidx.compose.ui:ui-tooling")
+                implementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
+            }
+        }
     }
 
     splits {
@@ -100,8 +115,18 @@ android {
         }
     }
 
+    val releaseKey = if (releaseSigning.values.all { !it.isNullOrBlank() }) {
+        signingConfigs.create("mewseumRelease") {
+            storeFile = file(requireNotNull(releaseSigning["MEWSEUM_KEYSTORE"]))
+            storePassword = releaseSigning["MEWSEUM_KEYSTORE_PASSWORD"]
+            keyAlias = releaseSigning["MEWSEUM_KEY_ALIAS"]
+            keyPassword = releaseSigning["MEWSEUM_KEY_PASSWORD"]
+        }
+    } else null
+
     buildTypes {
         release {
+            if (releaseKey != null) signingConfig = releaseKey
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

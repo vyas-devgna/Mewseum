@@ -1,5 +1,10 @@
 package app.mewseum
 
+import app.mewseum.core.design.MuseumSearchField
+import app.mewseum.core.design.ScreenHeading
+import app.mewseum.core.design.SelectionMark
+import app.mewseum.core.design.wordmark
+
 import android.content.Intent
 import java.io.File
 import androidx.activity.compose.BackHandler
@@ -21,10 +26,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -243,7 +244,7 @@ fun MewseumApp(model: MewseumModel) {
         contentWindowInsets = if (openMemory == null) ScaffoldDefaults.contentWindowInsets else WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (setup == true && openMemory == null && selected.isEmpty()) {
+            if (setup == true && openMemory == null && selected.isEmpty() && !settings) {
                 FloatingGalleryNavigation(tab, quiet) { next ->
                     tab = next; currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false
                     if (next != GalleryTab.Photos) filter = MediaFilter.All
@@ -255,6 +256,7 @@ fun MewseumApp(model: MewseumModel) {
         when {
             setup == null -> Box(surface, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             setup == false -> Welcome(surface, model::completeSetup)
+            settings -> Settings(surface, model, quiet, enabled, exportAll, restoreAction) { settings = false }
             openMemory != null -> MemoryDetail(
                 surface, openMemory, library.cats, model.store,
                 gallery.takeIf { found -> found.any { it.id == openMemory.id } } ?: library.photos,
@@ -384,7 +386,6 @@ fun MewseumApp(model: MewseumModel) {
             }
         }
     }
-    if (settings) Settings(model, quiet, enabled, exportAll, restoreAction) { settings = false }
     if (trashOpen) TrashSheet(trashed, model.store, close = { trashOpen = false })
     groupToReview?.let { group ->
         ReviewPets(group, library, model.store, close = { groupToReview = null }) { accepted, name ->
@@ -445,8 +446,7 @@ private fun Header(title: String, back: (() -> Unit)?, settings: () -> Unit, act
     Row(Modifier.fillMaxWidth().padding(start = if (back == null) 20.dp else 6.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         back?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
+        ScreenHeading(title, Modifier.weight(1f), branded = title == "Mewseum")
         IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings") }
         FilledTonalIconButton(onClick = action, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
             Icon(if (actionLabel == "Edit") Icons.Default.Edit else Icons.Default.Add, actionLabel)
@@ -461,7 +461,7 @@ private fun Welcome(modifier: Modifier, continueSetup: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Mewseum", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                Text("Mewseum", Modifier.weight(1f), style = wordmark,
                     color = MaterialTheme.colorScheme.primary)
                 TextButton(onClick = { continueSetup("") }) { Text("Skip") }
             }
@@ -597,15 +597,8 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, quiet: Boolean, 
 
 @Composable
 private fun SearchTools(query: String, change: (String) -> Unit, loading: Boolean) {
-    val focus = LocalFocusManager.current
-    Column(Modifier.padding(horizontal = 17.dp, vertical = 6.dp)) {
-        OutlinedTextField(query, change, Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.extraLarge,
-            leadingIcon = { Icon(Icons.Outlined.Search, null) }, label = { Text("Photos, cats, or words") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            trailingIcon = if (query.isBlank()) null else ({
-                IconButton(onClick = { change("") }) { Icon(Icons.Default.Close, "Clear search") }
-            }))
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        MuseumSearchField(query, change)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
@@ -690,7 +683,7 @@ private fun Gallery(photos: List<Memory>, selected: List<String>, store: Library
                     MemoryImage(store, memory, Modifier.matchParentSize())
                     if (memory.isVideo) MediaBadge(Icons.Default.PlayArrow, "Video",
                         Modifier.align(Alignment.BottomStart).padding(5.dp))
-                    if (marked) MediaBadge(Icons.Default.Check, "Selected", Modifier.align(Alignment.TopEnd).padding(5.dp))
+                    if (marked) SelectionMark(Modifier.align(Alignment.TopEnd).padding(5.dp))
                     else if (memory.favorite) MediaBadge(Icons.Default.Favorite, "Favorite",
                         Modifier.align(Alignment.TopEnd).padding(5.dp))
                 }

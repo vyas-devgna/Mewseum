@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
     <application
         android:allowBackup="false"
+        android:supportsRtl="true"
         android:dataExtractionRules="@xml/data_extraction"
         android:fullBackupContent="@xml/full_backup"
         android:icon="@mipmap/mewseum"

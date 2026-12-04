@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +47,7 @@ private enum class MimiMotion(val frames: IntArray, val beat: LongArray, val rep
 @Composable
 internal fun FloatingGalleryNavigation(active: GalleryTab, quiet: Boolean, select: (GalleryTab) -> Unit) {
     val tabs = remember { listOf(GalleryTab.Photos, GalleryTab.Cats, GalleryTab.Albums, GalleryTab.Search) }
+    val showTabLabels = LocalDensity.current.fontScale < 1.5f
     val index = tabs.indexOf(active).coerceAtLeast(0)
     val position = remember { Animatable(index.toFloat()) }
     var motion by remember { mutableStateOf(false) }
@@ -139,11 +141,13 @@ internal fun FloatingGalleryNavigation(active: GalleryTab, quiet: Boolean, selec
                                 .background(panel).selectable(isActive, role = Role.Tab, onClick = { select(tab) })
                                 .padding(horizontal = 2.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
                             val asset = tab.artwork
-                            if (asset == null) Icon(Icons.Outlined.Search, null, Modifier.size(21.dp), tint = tint)
-                            else Icon(painterResource(asset), null, Modifier.size(21.dp), tint = tint)
-                            Text(tab.label, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            val description = if (showTabLabels) null else tab.label
+                            if (asset == null) Icon(Icons.Outlined.Search, description, Modifier.size(21.dp), tint = tint)
+                            else Icon(painterResource(asset), description, Modifier.size(21.dp), tint = tint)
+                            if (showTabLabels) Text(tab.label, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
                 }

@@ -1,6 +1,6 @@
 # Mewseum for Android
 
-Mewseum is a native Kotlin and Jetpack Compose photo and video library. It starts empty. You can skip setup, create your own cat profiles, and add photos and videos using Android's Photo Picker, Sharesheet, or camera. The launcher exposes Add memories and Favorites shortcuts. The optional Mimi home-screen widget uses app artwork.
+Mewseum is a native Kotlin and Jetpack Compose photo and video library. It starts empty. You can skip setup, create your own cat profiles, and add photos and videos using Android's Photo Picker, Sharesheet, or camera. The launcher exposes Add memories and Favorites shortcuts. Mimi and a favorite photo can live on your home screen.
 
 ## Build
 
@@ -8,22 +8,38 @@ Install JDK 17 or newer, Android SDK Platform 37.1, and Build Tools 37.0.0. Set 
 
 ```sh
 cd android
-./gradlew lintDebug testDebugUnitTest assembleDebug
+./gradlew lintDebug testDebugUnitTest testDebugScreenshotTestDefaultTestSuite assembleDebug assembleRelease
 ```
 
 APK files are in `app/build/outputs/apk/debug/`. Use `arm64-v8a` on most current phones and `x86_64` on a matching emulator. These are debug-signed development builds. The Gradle wrapper, AndroidX versions and Room schema are committed.
+
+The release task builds an unsigned APK when no key is configured. To use an existing release key, supply
+`MEWSEUM_KEYSTORE`, `MEWSEUM_KEYSTORE_PASSWORD`, `MEWSEUM_KEY_ALIAS`, and `MEWSEUM_KEY_PASSWORD`
+through the environment or Gradle user properties outside this repository.
+
+## Design catalog
+
+Open the catalog on a device with the debug build:
+
+```sh
+adb shell am start -n app.mewseum/.core.design.DesignCatalogActivity
+```
+
+The screenshot suite captures light and dark, regular and 200% text, and left-to-right and right-to-left
+layouts. To refresh the reference images when making intentional design changes, run
+`./gradlew updateDebugScreenshotTestDefaultTestSuite` and review the diffs.
 
 ## Library and backups
 
 The database and app-owned originals are private. Imports stream into temporary storage, validate the original, and deduplicate with SHA-256. Cached thumbnails can be regenerated. Photos retain their original bytes, and video playback starts paused. Retain your own ZIP backup before uninstalling or deleting app data.
 
-Settings can restore Mewseum ZIP v1 or create a complete backup. To export part of the gallery, long-press a memory, select items and tap **Export ZIP**. An archive contains original media and metadata. Pick a destination you trust.
+Open Settings to back up your museum or restore a backup. The archive remains compatible with the web app. To export part of the gallery, long-press a memory, select items and tap **Export ZIP**. An archive contains original media and metadata. Pick a destination you trust.
 
 A smart album combines its rules with explicit additions and exclusions. Removing an album, a membership, or a cat profile preserves the originals. Removing an item from the library deletes Mewseum's copy.
 
 ## On-device organization
 
-Choose **Organize for me** from Today, or enable it in Settings. The first build fetches digest-pinned public assets. The APK contains the three ONNX models and tokenizer, and the app has no Internet permission. The ONNX weights are mapped from the installed APK.
+Turn on **Smart features** in Settings to organize photos on this phone. The first build fetches digest-pinned public assets. The APK contains the three ONNX models and tokenizer, and the app has no Internet permission. The ONNX weights are mapped from the installed APK.
 
 | Model | Job |
 | --- | --- |

@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -53,6 +51,10 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.work.WorkInfo
+import app.mewseum.core.design.GroupAction
+import app.mewseum.core.design.InsetGroup
+import app.mewseum.core.design.ScreenHeading
+import app.mewseum.core.design.ToggleRow
 
 @Composable
 internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, store: LibraryStore,
@@ -473,7 +475,7 @@ internal fun AlbumEditor(album: Album, cats: List<Cat>, dismiss: () -> Unit, sav
     }) {
         EditorField("Name", name, { name = it.take(100) })
         EditorField("Description", description, { description = it.take(2000) }, singleLine = false)
-        ToggleRow("Smart album", smart, { smart = it })
+        ToggleRow("Fills itself", smart, { smart = it })
         if (smart) {
             ToggleRow("Favorites only", favorite, { favorite = it })
             EditorField("Required tags, separated by commas", tags, { tags = it.take(3000) })
@@ -500,28 +502,36 @@ internal fun PickAlbum(albums: List<Album>, dismiss: () -> Unit, select: (Album)
     }, dismissButton = { TextButton(dismiss) { Text("Cancel") } })
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Settings(model: MewseumModel, quiet: Boolean, enabled: Boolean, export: () -> Unit,
-    restore: () -> Unit, dismiss: () -> Unit) {
+internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, enabled: Boolean,
+    export: () -> Unit, restore: () -> Unit, dismiss: () -> Unit) {
     val indexing by model.ai.indexing.collectAsStateWithLifecycle(initialValue = emptyList())
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-            ToggleRow("Help organize my photos", enabled, model::setAi)
-            Text("Find cats, scenes, and text in photos. Everything stays on this phone.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (enabled && indexing.isNotEmpty() && indexing.all { it.state.isFinished } &&
-                indexing.any { it.state == WorkInfo.State.FAILED }) {
-                TextButton(model.ai::enqueue) { Text("Try organizing again") }
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        item {
+            IconButton(onClick = dismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            ScreenHeading("Settings")
+        }
+        item {
+            InsetGroup("Your museum") {
+                ToggleRow("Smart features", enabled, model::setAi, Modifier.padding(horizontal = 16.dp))
+                Text("Find cats, scenes, and words in photos. Everything stays on this phone.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (enabled && indexing.isNotEmpty() && indexing.all { it.state.isFinished } &&
+                    indexing.any { it.state == WorkInfo.State.FAILED }) {
+                    GroupAction("Try sorting again", model.ai::enqueue)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ToggleRow("Keep Mimi still", quiet, model::preferStill, Modifier.padding(horizontal = 16.dp))
             }
-            ToggleRow("Use a still Mimi", quiet, model::preferStill)
-            HorizontalDivider()
-            Text("Backups", style = MaterialTheme.typography.titleLarge)
-            OutlinedButton(export, Modifier.fillMaxWidth()) { Text("Export my library") }
-            OutlinedButton(restore, Modifier.fillMaxWidth()) { Text("Restore ZIP backup") }
+        }
+        item {
+            InsetGroup("Backups") {
+                GroupAction("Back up your museum", export)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                GroupAction("Restore a backup", restore)
+            }
         }
     }
 }
@@ -619,18 +629,6 @@ private fun ChooseCats(cats: List<Cat>, selection: List<String>, change: (ArrayL
             FilterChip(picked, { change(ArrayList(if (picked) selection - cat.id else selection + cat.id)) },
                 label = { Text(cat.name) })
         }
-    }
-}
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, change: (Boolean) -> Unit,
-    thumbnail: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-        value = checked, role = Role.Switch, onValueChange = change),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (thumbnail != null) { thumbnail(); Spacer(Modifier.width(10.dp)) }
-        Text(label, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
     }
 }
 
