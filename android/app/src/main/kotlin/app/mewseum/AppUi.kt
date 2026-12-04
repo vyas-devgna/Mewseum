@@ -386,12 +386,11 @@ fun MewseumApp(model: MewseumModel) {
                     findCats = { model.completeSetup(); findCats() },
                     restore = { model.completeSetup(); restoreAction() })
                 scanningDevice -> key(permissionResult) {
-                    GalleryScan(surface, back = closeScan, requestAccess = requestGalleryAccess) { uris ->
+                    GalleryScan(surface, back = {
                         closeScan()
                         tab = GalleryTab.Photos
                         filter = MediaFilter.All
-                        model.importGalleryMatches(uris)
-                    }
+                    }, requestAccess = requestGalleryAccess)
                 }
                 settings -> Settings(surface, model, quiet, enabled, autoplay, exportAll, restoreAction) { settings = false }
                 openMemory != null -> MemoryDetail(

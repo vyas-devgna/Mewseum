@@ -98,6 +98,15 @@ data class WorkStatus(val label: String, val complete: Int = 0, val total: Int =
 class MewseumModel(application: Application) : AndroidViewModel(application) {
     val store = LibraryStore.get(application)
     private val backups = Backups(store)
+
+    init {
+        // Once the owner has let the app search the gallery, keep looking for new cats in the background.
+        viewModelScope.launch {
+            if (application.preferences.data.first()[setupKey] == true && canScanDeviceGallery(application)) {
+                CatDiscovery.start(application)
+            }
+        }
+    }
     private val preferences = application.preferences
     val library = store.snapshots.stateIn(viewModelScope, SharingStarted.Eagerly, LibrarySnapshot())
     val setup = preferences.data.map { it[setupKey] ?: false }

@@ -312,7 +312,8 @@ private class ClipEngine(context: Context, private val tokenizer: ClipTokenizer)
 internal class PetDetector(context: Context) : AutoCloseable {
     private val detector = modelSession(context, "pets.onnx")
 
-    fun boxes(bitmap: Bitmap, minimum: Float = 0.48f): List<Pair<Float, FloatArray>> {
+    /** [label] is the COCO class to keep: 17 is a cat, 18 a dog, and a small detector often calls a cat a dog. */
+    fun boxes(bitmap: Bitmap, minimum: Float = 0.48f, label: Float = 17f): List<Pair<Float, FloatArray>> {
         val side = 300
         val scaled = Bitmap.createScaledBitmap(bitmap, side, side, true)
         val pixels = IntArray(side * side)
@@ -330,7 +331,7 @@ internal class PetDetector(context: Context) : AutoCloseable {
                 val rectangles = ((result["detection_boxes"].get().value as Array<*>)[0] as Array<*>)
                 val labels = (result["detection_classes"].get().value as Array<*>)[0] as FloatArray
                 val scores = (result["detection_scores"].get().value as Array<*>)[0] as FloatArray
-                scores.indices.asSequence().filter { labels[it] == 17f && scores[it] >= minimum }
+                scores.indices.asSequence().filter { labels[it] == label && scores[it] >= minimum }
                     .sortedByDescending { scores[it] }.take(3).map { scores[it] to (rectangles[it] as FloatArray) }.toList()
             }
         }
@@ -341,6 +342,7 @@ internal class PetDetector(context: Context) : AutoCloseable {
 
 private val catSeen = listOf("a photo of a cat", "a photo of a kitten", "a photo with a cat in it",
     "a cat sitting", "a cat lying down", "a close up photo of a cat's face", "a cat in the dark")
+private val dogSeen = listOf("a dog sitting", "a puppy", "a dog lying down")
 private val catUnseen = listOf("a photo of a dog", "a photo of a person", "a photo of a room", "a photo of a street",
     "a photo of food", "a photo of a landscape", "a screenshot of a phone", "a photo of a car", "a photo of a building",
     "a photo of flowers", "a photo of a document", "a photo of a bird")
@@ -354,17 +356,22 @@ internal class CatSense(context: Context) : AutoCloseable {
     private val engine = ClipEngine(context, tokenizer)
     private val cats: List<FloatArray>
     private val others: List<FloatArray>
+    private val dogs: List<FloatArray>
 
     init {
-        val all = engine.text(catSeen + catUnseen)
+        val all = engine.text(catSeen + catUnseen + dogSeen)
         cats = all.take(catSeen.size)
-        others = all.drop(catSeen.size)
+        others = all.drop(catSeen.size).take(catUnseen.size)
+        dogs = all.takeLast(dogSeen.size)
     }
 
-    /** How much more the picture looks like a cat than like anything else; above zero leans cat. */
-    fun margin(frame: Bitmap): Float {
+    /** [margin] is how much more the picture looks like a cat than like anything else; [overDog] is the same against dogs only. */
+    class Reading(val margin: Float, val overDog: Float)
+
+    fun read(frame: Bitmap): Reading {
         val picture = engine.picture(frame)
-        return cats.maxOf { similarity(picture, it) } - others.maxOf { similarity(picture, it) }
+        val cat = cats.maxOf { similarity(picture, it) }
+        return Reading(cat - others.maxOf { similarity(picture, it) }, cat - dogs.maxOf { similarity(picture, it) })
     }
 
     override fun close() = engine.close()
