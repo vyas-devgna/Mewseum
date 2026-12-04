@@ -4,18 +4,22 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.border
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.geometry.isSpecified
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
@@ -32,11 +36,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
@@ -58,27 +59,11 @@ import app.mewseum.core.design.ToggleRow
 
 @Composable
 internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, store: LibraryStore,
-    nearby: List<Memory>, back: () -> Unit, navigate: (Memory) -> Unit,
+    nearby: List<Memory>, autoplay: Boolean, back: () -> Unit, navigate: (Memory) -> Unit,
     onShare: () -> Unit, onAlbum: () -> Unit, onChange: ((Memory) -> Memory) -> Unit,
     onSimilar: (() -> Unit)?, onEditPhoto: (Int, Boolean, Float) -> Unit,
     onStudio: (StudioTool, PhotoPoint?) -> Unit, onDelete: () -> Unit) {
     val activity = LocalActivity.current
-    DisposableEffect(activity) {
-        val window = activity?.window
-        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        val lightStatus = bars?.isAppearanceLightStatusBars
-        val lightNav = bars?.isAppearanceLightNavigationBars
-        if (bars != null) {
-            bars.isAppearanceLightStatusBars = false
-            bars.isAppearanceLightNavigationBars = false
-        }
-        onDispose {
-            if (bars != null) {
-                bars.isAppearanceLightStatusBars = lightStatus == true
-                bars.isAppearanceLightNavigationBars = lightNav == true
-            }
-        }
-    }
     var edit by rememberSaveable(memory.id) { mutableStateOf(false) }
     var info by rememberSaveable(memory.id) { mutableStateOf(false) }
     var delete by rememberSaveable(memory.id) { mutableStateOf(false) }
@@ -86,6 +71,36 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
     var studio by rememberSaveable(memory.id) { mutableStateOf(false) }
     var subjectTool by rememberSaveable(memory.id) { mutableStateOf<StudioTool?>(null) }
     var chrome by rememberSaveable { mutableStateOf(true) }
+    var more by remember { mutableStateOf(false) }
+    var dismissProgress by remember { mutableFloatStateOf(0f) }
+    val window = activity?.window
+    val colors = MaterialTheme.colorScheme
+    val lightChrome = colors.surface.luminance() > .5f
+    DisposableEffect(window, lightChrome) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNav = bars?.isAppearanceLightNavigationBars
+        val oldBehavior = bars?.systemBarsBehavior
+        bars?.apply {
+            isAppearanceLightStatusBars = lightChrome
+            isAppearanceLightNavigationBars = lightChrome
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onDispose {
+            bars?.apply {
+                show(WindowInsetsCompat.Type.systemBars())
+                isAppearanceLightStatusBars = lightStatus == true
+                isAppearanceLightNavigationBars = lightNav == true
+                if (oldBehavior != null) systemBarsBehavior = oldBehavior
+            }
+        }
+    }
+    LaunchedEffect(window, chrome) {
+        window?.let { owner ->
+            val bars = WindowCompat.getInsetsController(owner, owner.decorView)
+            if (chrome) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
     val photos = if (nearby.any { it.id == memory.id }) nearby else listOf(memory)
     val pager = rememberPagerState(photos.indexOfFirst { it.id == memory.id }.coerceAtLeast(0)) { photos.size }
     val strip = rememberLazyListState()
@@ -105,39 +120,86 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
     }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxSize().background(Color(0xff0d0e0d))) {
-        HorizontalPager(pager, modifier = Modifier.fillMaxSize(), key = { photos[it].id }) { page ->
+    val viewerBackground by animateColorAsState(
+        if (chrome) MaterialTheme.colorScheme.surfaceVariant else Color.Black, label = "Viewer background")
+    val toggleFavorite = {
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+        onChange { it.copy(favorite = !it.favorite) }
+    }
+    Box(modifier.fillMaxSize().background(viewerBackground.copy(alpha = 1f - dismissProgress))) {
+        HorizontalPager(pager, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp,
+            beyondViewportPageCount = 1, key = { photos[it].id }) { page ->
             val photo = photos[page]
             val frame = Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape)
             if (photo.isVideo && page == pager.settledPage) {
                 val playableFrame = if (chrome) frame.statusBarsPadding().navigationBarsPadding()
                     .padding(top = 50.dp, bottom = if (photos.size > 1) 117.dp else 67.dp) else frame
-                VideoViewer(photo, store, playableFrame)
+                VideoViewer(photo, store, playableFrame, autoplay)
             } else if (photo.isVideo) MemoryImage(store, photo, frame, detail = true)
-            else ZoomablePhoto(store, photo, frame) { chrome = !chrome }
+            else {
+                val names = cats.filter { it.id in photo.catIds }.joinToString { it.name }
+                val description = listOf(photo.caption.ifBlank { photo.fileName }, names,
+                    (photo.capturedAt ?: photo.importedAt).take(10)).filter(String::isNotBlank).joinToString(", ")
+                ViewerPhoto(
+                    store, photo, frame, active = page == pager.settledPage, description = description,
+                    toggleChrome = { chrome = !chrome },
+                    openInfo = { chrome = true; info = true },
+                    close = back,
+                    makeSticker = { if (page == pager.settledPage) subjectTool = StudioTool.Sticker },
+                    onDismissProgress = { dismissProgress = it },
+                    actions = buildList {
+                        if (page > 0) add(CustomAccessibilityAction("Previous photo") {
+                            scope.launch { pager.animateScrollToPage(page - 1) }; true
+                        })
+                        if (page < photos.lastIndex) add(CustomAccessibilityAction("Next photo") {
+                            scope.launch { pager.animateScrollToPage(page + 1) }; true
+                        })
+                        add(CustomAccessibilityAction(if (memory.favorite) "Remove favorite" else "Favorite") {
+                            toggleFavorite(); true
+                        })
+                        add(CustomAccessibilityAction("Photo information") { info = true; true })
+                    },
+                )
+            }
         }
         AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
             Row(
                 Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color(0xca080908), Color.Transparent))).statusBarsPadding().padding(8.dp),
+                    0f to colors.surface, .82f to colors.surface.copy(alpha = .94f), 1f to Color.Transparent))
+                    .statusBarsPadding().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ViewerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to library", back)
+                ViewerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to library", action = back)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val timestamp = (memory.capturedAt ?: memory.importedAt).take(10)
                     val day = runCatching { java.time.LocalDate.parse(timestamp).format(
                         java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)) }.getOrDefault(timestamp)
-                    Text(day, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    if (photos.size > 1) Text("${pager.settledPage + 1} of ${photos.size}", color = Color(0xffe5e5e2),
-                        style = MaterialTheme.typography.labelMedium)
+                    Text(day, color = colors.onSurface, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    val time = runCatching {
+                        java.time.Instant.parse(memory.capturedAt ?: memory.importedAt).atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+                    }.getOrNull()
+                    if (time != null) Text(time, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 }
-                ViewerButton(Icons.Default.Info, "Photo information") { info = true }
+                Box {
+                    ViewerButton(Icons.Default.MoreVert, "More photo actions") { more = true }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        if (!memory.isVideo) DropdownMenuItem(
+                            text = { Text("Make sticker") },
+                            onClick = { more = false; subjectTool = StudioTool.Sticker },
+                        )
+                        DropdownMenuItem(text = { Text("Add to album") }, onClick = { more = false; onAlbum() })
+                        onSimilar?.let { similar ->
+                            DropdownMenuItem(text = { Text("Find similar") }, onClick = { more = false; similar() })
+                        }
+                    }
+                }
             }
         }
         AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             Column(
                 Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0xca080908), Color(0xff0d0e0d))))
+                    0f to Color.Transparent, .36f to colors.surface.copy(alpha = .94f), 1f to colors.surface))
                     .navigationBarsPadding().padding(top = 19.dp, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -158,14 +220,15 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally)) {
-                    ViewerButton(Icons.Default.Share, "Share", onShare)
+                    ViewerButton(Icons.Default.Share, "Share", action = onShare)
                     ViewerButton(if (memory.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                        if (memory.favorite) "Remove favorite" else "Favorite") {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                        onChange { it.copy(favorite = !it.favorite) }
+                        if (memory.favorite) "Remove favorite" else "Favorite",
+                        tint = if (memory.favorite) colors.error else colors.onSurface) {
+                        toggleFavorite()
                     }
-                    if (!memory.isVideo) ViewerButton(Icons.Default.Star, "Photo studio") { studio = true }
-                    ViewerButton(Icons.Default.MoreVert, "More photo actions") { info = true }
+                    ViewerButton(Icons.Default.Info, "Photo information") { info = true }
+                    ViewerButton(Icons.Default.Edit, "Edit") { if (memory.isVideo) edit = true else studio = true }
+                    ViewerButton(Icons.Default.Delete, "Delete") { delete = true }
                 }
             }
         }
@@ -201,45 +264,16 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
 }
 
 @Composable
-private fun ViewerButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: () -> Unit) {
-    IconButton(action, modifier = Modifier.size(48.dp).background(Color(0x80333132), CircleShape)) {
-        Icon(icon, label, tint = Color.White)
-    }
-}
-
-@Composable
-private fun ZoomablePhoto(store: LibraryStore, photo: Memory, modifier: Modifier, toggleChrome: () -> Unit) {
-    var zoom by remember(photo.id) { mutableFloatStateOf(1f) }
-    var position by remember(photo.id) { mutableStateOf(Offset.Zero) }
-    var viewport by remember(photo.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val toggle by rememberUpdatedState(toggleChrome)
-    val transform = rememberTransformableState { centroid, change, pan, _ ->
-        val next = (zoom * change).coerceIn(1f, 6f)
-        val center = Offset(viewport.width / 2f, viewport.height / 2f)
-        val pin = if (centroid.isSpecified) centroid - center else Offset.Zero
-        val ratio = next / zoom
-        position = if (next <= 1f) Offset.Zero else position * ratio + pin * (1f - ratio) + pan
-        zoom = next
-    }
-    Box(modifier.onSizeChanged { viewport = it }.transformable(transform, canPan = { zoom > 1f })
-        .pointerInput(photo.id) {
-            detectTapGestures(onTap = { toggle() }, onDoubleTap = { point ->
-                val next = if (zoom == 1f) 2.5f else 1f
-                val center = Offset(size.width / 2f, size.height / 2f)
-                position = if (next == 1f) Offset.Zero else (point - center) * (1f - next)
-                zoom = next
-            })
-        }, contentAlignment = Alignment.Center) {
-        MemoryImage(store, photo, Modifier.matchParentSize().graphicsLayer {
-            val fit = minOf(size.width / photo.width.coerceAtLeast(1), size.height / photo.height.coerceAtLeast(1))
-            val limitX = ((photo.width * fit * zoom - size.width) / 2f).coerceAtLeast(0f)
-            val limitY = ((photo.height * fit * zoom - size.height) / 2f).coerceAtLeast(0f)
-            translationX = position.x.coerceIn(-limitX, limitX)
-            translationY = position.y.coerceIn(-limitY, limitY)
-            scaleX = zoom
-            scaleY = zoom
-        }, detail = true)
-    }
+private fun ViewerButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    action: () -> Unit,
+) {
+    IconButton(action, modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = tint),
+    ) { Icon(icon, label) }
 }
 
 @Composable
@@ -263,6 +297,12 @@ private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
                     OutlinedButton(edit) { Text("Edit details") }
                     OutlinedButton(album) { Text("Add to album") }
                     similar?.let { TextButton(it) { Text("Find similar") } }
+                }
+            }
+            memory.ocrText?.takeIf(String::isNotBlank)?.let { words ->
+                item {
+                    Text("Text in this photo", style = MaterialTheme.typography.titleMedium)
+                    SelectionContainer { Text(words) }
                 }
             }
             memory.sourceUrl?.takeIf(::validSource)?.let { link ->
@@ -376,7 +416,7 @@ private fun QuickEdit(memory: Memory, store: LibraryStore, close: () -> Unit,
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun VideoViewer(memory: Memory, store: LibraryStore, frame: Modifier) {
+private fun VideoViewer(memory: Memory, store: LibraryStore, frame: Modifier, autoplay: Boolean) {
     val context = LocalContext.current
     var failed by remember(memory.id) { mutableStateOf(false) }
     var player by remember(memory.id) { mutableStateOf<ExoPlayer?>(null) }
@@ -386,7 +426,8 @@ private fun VideoViewer(memory: Memory, store: LibraryStore, frame: Modifier) {
                 override fun onPlayerError(error: PlaybackException) { failed = true }
             })
             setMediaItem(MediaItem.fromUri(Uri.fromFile(store.fileFor(memory))))
-            playWhenReady = false
+            repeatMode = if ((memory.duration ?: Double.MAX_VALUE) <= 10) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            playWhenReady = autoplay
             prepare()
         }
         player = active
@@ -503,7 +544,7 @@ internal fun PickAlbum(albums: List<Album>, dismiss: () -> Unit, select: (Album)
 }
 
 @Composable
-internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, enabled: Boolean,
+internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, enabled: Boolean, autoplay: Boolean,
     export: () -> Unit, restore: () -> Unit, dismiss: () -> Unit) {
     val indexing by model.ai.indexing.collectAsStateWithLifecycle(initialValue = emptyList())
     LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -524,6 +565,11 @@ internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, e
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToggleRow("Keep Mimi still", quiet, model::preferStill, Modifier.padding(horizontal = 16.dp))
+            }
+        }
+        item {
+            InsetGroup("Watching") {
+                ToggleRow("Play videos automatically", autoplay, model::setAutoplay, Modifier.padding(horizontal = 16.dp))
             }
         }
         item {

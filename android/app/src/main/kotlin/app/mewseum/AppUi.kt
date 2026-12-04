@@ -55,7 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal enum class GalleryTab(val label: String, val artwork: Int? = null) {
-    Home("Highlights"),
+    Home("For You"),
     Photos("Library", R.drawable.ic_gallery),
     Cats("Cats", R.drawable.ic_cat),
     Albums("Collections", R.drawable.ic_album),
@@ -71,6 +71,7 @@ fun MewseumApp(model: MewseumModel) {
     val library by model.library.collectAsStateWithLifecycle()
     val setup by model.setup.collectAsStateWithLifecycle()
     val quiet by model.quietMotion.collectAsStateWithLifecycle()
+    val autoplay by model.autoplay.collectAsStateWithLifecycle()
     val enabled by model.aiEnabled.collectAsStateWithLifecycle()
     val proposedGroups by model.petGroups.collectAsStateWithLifecycle()
     val trashed by model.trash.collectAsStateWithLifecycle()
@@ -193,8 +194,8 @@ fun MewseumApp(model: MewseumModel) {
             visualLoading = false
         }
     }
-    BackHandler(detail != null || settings || selected.isNotEmpty() || currentAlbum != null ||
-        currentCat != null || similarTo != null || memoriesView || tab != GalleryTab.Photos) {
+    BackHandler(setup == true && (detail != null || settings || selected.isNotEmpty() || currentAlbum != null ||
+        currentCat != null || similarTo != null || memoriesView || tab != GalleryTab.Photos)) {
         when {
             settings -> settings = false
             detail != null -> detail = null
@@ -255,11 +256,14 @@ fun MewseumApp(model: MewseumModel) {
         val surface = Modifier.fillMaxSize().padding(insets)
         when {
             setup == null -> Box(surface, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            setup == false -> Welcome(surface, model::completeSetup)
-            settings -> Settings(surface, model, quiet, enabled, exportAll, restoreAction) { settings = false }
+            setup == false -> Welcome(surface, quiet, model::completeSetup,
+                choose = { model.completeSetup(); add() },
+                restore = { model.completeSetup(); restoreAction() })
+            settings -> Settings(surface, model, quiet, enabled, autoplay, exportAll, restoreAction) { settings = false }
             openMemory != null -> MemoryDetail(
                 surface, openMemory, library.cats, model.store,
                 gallery.takeIf { found -> found.any { it.id == openMemory.id } } ?: library.photos,
+                autoplay = autoplay,
                 back = { detail = null }, navigate = { detail = it.id },
                 onShare = { shareMemory(openMemory) },
                 onAlbum = { pickAlbum = setOf(openMemory.id) },
@@ -286,9 +290,8 @@ fun MewseumApp(model: MewseumModel) {
                         tab == GalleryTab.Photos && library.photos.isEmpty() -> "Mewseum"
                         else -> tab.label
                     },
-                    back = if (viewingSubgallery || tab == GalleryTab.Home) ({
+                    back = if (viewingSubgallery) ({
                         currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false; selected = arrayListOf()
-                        if (tab == GalleryTab.Home) tab = GalleryTab.Photos
                     }) else null,
                     settings = { settings = true },
                     action = when {
@@ -336,7 +339,7 @@ fun MewseumApp(model: MewseumModel) {
                 when {
                     tab == GalleryTab.Home && !viewingSubgallery ||
                         tab == GalleryTab.Photos && library.photos.isEmpty() && !viewingSubgallery -> Home(
-                        library, model.store, quiet, add, takePhoto, restoreAction, enabled, indexing,
+                        library, model.store, add, takePhoto, restoreAction, enabled, indexing,
                         reviewCount = proposedGroups.size,
                         enableOrganizing = { model.setAi(true) },
                         reviewPets = { tab = GalleryTab.Cats },
@@ -455,29 +458,36 @@ private fun Header(title: String, back: (() -> Unit)?, settings: () -> Unit, act
 }
 
 @Composable
-private fun Welcome(modifier: Modifier, continueSetup: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 15.dp),
+private fun Welcome(modifier: Modifier, quiet: Boolean, finish: () -> Unit, choose: () -> Unit, restore: () -> Unit) {
+    var importStep by rememberSaveable { mutableStateOf(false) }
+    BackHandler(importStep) { importStep = false }
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Mewseum", Modifier.weight(1f), style = wordmark,
-                    color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = { continueSetup("") }) { Text("Skip") }
+                Text("Mewseum", Modifier.weight(1f), style = wordmark, color = MaterialTheme.colorScheme.primary)
+                TextButton(finish) { Text("Skip") }
             }
         }
-        item { WelcomeArtwork("A little museum") }
-        item {
-            Text("A home for all the little things they do.", style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.fillMaxWidth())
-        }
-        item {
-            OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Cat name (optional)") })
-        }
-        item {
-            Button(onClick = { continueSetup(name) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text("Open my museum")
+        if (importStep) {
+            item { ScreenHeading("Bring in your cats", Modifier.fillMaxWidth()) }
+            item { Button(choose, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Choose photos") } }
+            item { OutlinedButton(restore, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Restore a backup") } }
+        } else {
+            item { WelcomeArtwork("A little museum") }
+            item { Mimi(quiet) }
+            item {
+                Text("A home for all the little things they do.", style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.fillMaxWidth())
+            }
+            item {
+                Text("Mewseum recognizes your cats and what’s in your photos, right on this phone.",
+                    Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item {
+                Button(onClick = { importStep = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text("Get started")
+                }
             }
         }
     }
@@ -493,7 +503,7 @@ private fun WelcomeArtwork(title: String) {
 }
 
 @Composable
-private fun Home(library: LibrarySnapshot, store: LibraryStore, quiet: Boolean, add: () -> Unit,
+private fun Home(library: LibrarySnapshot, store: LibraryStore, add: () -> Unit,
     takePhoto: () -> Unit, restore: () -> Unit, organizing: Boolean, indexing: Boolean,
     reviewCount: Int, enableOrganizing: () -> Unit, reviewPets: () -> Unit, openMemories: () -> Unit,
     favorites: () -> Unit, photos: () -> Unit, open: (Memory) -> Unit) {
@@ -570,25 +580,12 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, quiet: Boolean, 
                     )
                     if (!organizing) {
                         Text("Find cats, places, and words in photos. It all happens on your phone.")
-                        TextButton(enableOrganizing) { Text("Organize for me") }
+                        TextButton(enableOrganizing) { Text("Turn on smart features") }
                     } else if (reviewCount > 0) {
                         TextButton(reviewPets) { Text("Meet your suggested groups") }
                     } else {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
-                }
-            }
-        }
-        item {
-            Surface(Modifier.padding(horizontal = 17.dp), shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(start = 7.dp)) {
-                        Text("Mimi", style = MaterialTheme.typography.titleMedium)
-                        Text("A little scratch behind the ears?", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Mimi(quiet)
                 }
             }
         }
@@ -620,7 +617,7 @@ private fun SearchStart(enabled: Boolean, hasMemories: Boolean, optIn: () -> Uni
                     }
                 } else {
                     Text("Mimi can find scenes and text right on your phone.")
-                    TextButton(optIn) { Text("Organize for me") }
+                    TextButton(optIn) { Text("Turn on smart features") }
                 }
             }
         }
@@ -726,7 +723,7 @@ private fun SelectionBar(count: Int, clear: () -> Unit, album: () -> Unit, favor
             TextButton(favorite) { Text("Favorite") }
             remove?.let { TextButton(it) { Text("Remove from album") } }
             collage?.let { TextButton(it) { Text("Make collage") } }
-            TextButton(export) { Text("Export ZIP") }
+            TextButton(export) { Text("Export selected photos") }
         }
     }
 }

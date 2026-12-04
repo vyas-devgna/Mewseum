@@ -31,7 +31,7 @@ layouts. To refresh the reference images when making intentional design changes,
 
 ## Library and backups
 
-The database and app-owned originals are private. Imports stream into temporary storage, validate the original, and deduplicate with SHA-256. Cached thumbnails can be regenerated. Photos retain their original bytes, and video playback starts paused. Retain your own ZIP backup before uninstalling or deleting app data.
+The database and app-owned originals are private. Imports stream into temporary storage, validate the original, and deduplicate with SHA-256. Cached thumbnails can be regenerated. Photos retain their original bytes. The full-screen viewer opens videos inline, loops clips up to 10 seconds, and offers an autoplay switch in Settings. Retain your own ZIP backup before uninstalling or deleting app data.
 
 Open Settings to back up your museum or restore a backup. The archive remains compatible with the web app. To export part of the gallery, long-press a memory, select items and tap **Export ZIP**. An archive contains original media and metadata. Pick a destination you trust.
 
@@ -39,7 +39,7 @@ A smart album combines its rules with explicit additions and exclusions. Removin
 
 ## On-device organization
 
-Turn on **Smart features** in Settings to organize photos on this phone. The first build fetches digest-pinned public assets. The APK contains the three ONNX models and tokenizer, and the app has no Internet permission. The ONNX weights are mapped from the installed APK.
+Smart features start on for a new museum. Turn them off at any time in Settings. Upgrades retain the previous setting. The first build fetches digest-pinned public assets. The APK contains the three ONNX models and tokenizer, and the app has no Internet permission. The ONNX weights are mapped from the installed APK.
 
 | Model | Job |
 | --- | --- |
@@ -53,6 +53,13 @@ Cat groups are suggestions. Select the correct photos and name a new profile or 
 ## Artwork
 
 The Android welcome illustration, Mimi poses and launcher art are bundled locally. Mimi has a transparent idle GIF, a still alternative and a touch reaction. The widget shows static Mimi art. See [art provenance](art/PROVENANCE.md) for the generation and encoding details.
+
+## Full-screen viewer
+
+Swipe sideways to page, up for information, or down to close a photo. Tap to hide or show the controls,
+and double-tap or pinch to zoom. The [Telephoto](https://github.com/saket/telephoto/tree/7acc50f01e84d4ba41d2ef501a706986321653cf)
+and [Coil](https://github.com/coil-kt/coil/tree/3.6.3) viewer renders local images with tiles at high
+zoom. Touch and hold a photo to start a sticker, or choose **Make sticker** in its menu.
 
 ## Photo studio and widgets
 

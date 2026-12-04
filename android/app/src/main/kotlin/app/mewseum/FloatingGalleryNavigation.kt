@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,9 +47,9 @@ private enum class MimiMotion(val frames: IntArray, val beat: LongArray, val rep
 
 @Composable
 internal fun FloatingGalleryNavigation(active: GalleryTab, quiet: Boolean, select: (GalleryTab) -> Unit) {
-    val tabs = remember { listOf(GalleryTab.Photos, GalleryTab.Cats, GalleryTab.Albums, GalleryTab.Search) }
-    val showTabLabels = LocalDensity.current.fontScale < 1.5f
-    val index = tabs.indexOf(active).coerceAtLeast(0)
+    val tabs = remember { listOf(GalleryTab.Photos, GalleryTab.Home, GalleryTab.Cats, GalleryTab.Albums) }
+    val normalText = LocalDensity.current.fontScale < 1.5f
+    val index = tabs.indexOf(active).takeIf { it >= 0 } ?: tabs.lastIndex
     val position = remember { Animatable(index.toFloat()) }
     var motion by remember { mutableStateOf(false) }
     var walking by remember { mutableStateOf(false) }
@@ -115,56 +116,69 @@ internal fun FloatingGalleryNavigation(active: GalleryTab, quiet: Boolean, selec
         } while (state.repeats)
     }
 
-    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-        .navigationBarsPadding().padding(start = 13.dp, end = 13.dp, bottom = 7.dp),
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center) {
-        BoxWithConstraints(Modifier.widthIn(max = 530.dp).fillMaxWidth()) {
-            val capsule = RoundedCornerShape(30.dp)
-            val width = maxWidth / tabs.size
-            Surface(
-                Modifier.fillMaxWidth().padding(top = 29.dp), capsule, color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 4.dp,
-            ) {
-                Row(Modifier.fillMaxWidth().selectableGroup().padding(4.dp)) {
-                    tabs.forEach { tab ->
-                        val isActive = tabs[index] == tab
-                        val tint by animateColorAsState(
-                            if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            label = "Tab icon",
-                        )
-                        val panel by animateColorAsState(
-                            if (isActive) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                            label = "Tab selection",
-                        )
-                        Column(
-                            Modifier.weight(1f).heightIn(min = 49.dp).clip(RoundedCornerShape(24.dp))
-                                .background(panel).selectable(isActive, role = Role.Tab, onClick = { select(tab) })
-                                .padding(horizontal = 2.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            val asset = tab.artwork
-                            val description = if (showTabLabels) null else tab.label
-                            if (asset == null) Icon(Icons.Outlined.Search, description, Modifier.size(21.dp), tint = tint)
-                            else Icon(painterResource(asset), description, Modifier.size(21.dp), tint = tint)
-                            if (showTabLabels) Text(tab.label, color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Row(Modifier.widthIn(max = 548.dp).fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val showTabLabels = normalText && maxWidth >= 268.dp
+                val capsule = RoundedCornerShape(30.dp)
+                val width = maxWidth / tabs.size
+                Surface(
+                    Modifier.fillMaxWidth().padding(top = 29.dp), capsule, color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 4.dp,
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                        tabs.forEach { tab ->
+                            val isActive = active == tab
+                            val tint by animateColorAsState(
+                                if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                label = "Tab icon",
+                            )
+                            val panel by animateColorAsState(
+                                if (isActive) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                                label = "Tab selection",
+                            )
+                            Column(
+                                Modifier.weight(1f).heightIn(min = 49.dp).clip(RoundedCornerShape(24.dp))
+                                    .background(panel).selectable(isActive, role = Role.Tab, onClick = { select(tab) })
+                                    .padding(horizontal = 2.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                val asset = tab.artwork
+                                val description = if (showTabLabels) null else tab.label
+                                if (asset == null) Icon(Icons.Default.Star, description, Modifier.size(21.dp), tint = tint)
+                                else Icon(painterResource(asset), description, Modifier.size(21.dp), tint = tint)
+                                if (showTabLabels) Text(tab.label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
                         }
                     }
                 }
+                val sprite = if (!animate) R.drawable.nav_mimi_idle_1 else state.frames[frame.coerceIn(state.frames.indices)]
+                Box(Modifier.offset(x = width * (position.value + .5f) - 24.dp, y = (-8).dp)
+                    .size(48.dp).zIndex(1f).clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Pet Mimi") {
+                        interaction++
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    }, contentAlignment = Alignment.Center) {
+                    Image(painterResource(sprite), "Mimi",
+                        Modifier.size(41.dp, 36.dp).graphicsLayer {
+                            scaleX = if (walking && facingLeft) -lift else lift
+                            scaleY = lift
+                            translationY = if (waving) -(lift - 1f) * size.height else 0f
+                        })
+                }
             }
-            val sprite = if (!animate) R.drawable.nav_mimi_idle_1 else state.frames[frame.coerceIn(state.frames.indices)]
-            Box(Modifier.offset(x = width * (position.value + .5f) - 24.dp, y = (-8).dp)
-                .size(48.dp).zIndex(1f).clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClickLabel = "Pet Mimi") {
-                    interaction++
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                }, contentAlignment = Alignment.Center) {
-                Image(painterResource(sprite), "Mimi",
-                    Modifier.size(41.dp, 36.dp).graphicsLayer {
-                        scaleX = if (walking && facingLeft) -lift else lift
-                        scaleY = lift
-                        translationY = if (waving) -(lift - 1f) * size.height else 0f
-                    })
+            val searching = active == GalleryTab.Search
+            Surface(shape = androidx.compose.foundation.shape.CircleShape,
+                color = if (searching) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                contentColor = if (searching) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 4.dp) {
+                Box(Modifier.size(56.dp).selectable(searching, role = Role.Tab, onClick = { select(GalleryTab.Search) }),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Search, GalleryTab.Search.label, Modifier.size(24.dp))
+                }
             }
         }
     }

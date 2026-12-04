@@ -270,10 +270,12 @@ class LibraryStore private constructor(val context: Context) {
         }
     }.getOrNull()?.ifBlank { null }
 
+    internal fun cachedThumbnail(memory: Memory): Bitmap? = thumbnails["${memory.hash}:1:448"]
+
     suspend fun thumbnail(memory: Memory, detail: Boolean): Bitmap? = withContext(decoder) {
         val bound = if (detail) 1440 else 448
         val key = "${memory.hash}:1:$bound"
-        if (!detail) thumbnails[key]?.let { return@withContext it }
+        if (!detail) cachedThumbnail(memory)?.let { return@withContext it }
         val bitmap = try {
             decodedPreview(memory, bound)
         } catch (_: Exception) {

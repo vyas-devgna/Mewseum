@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 internal val android.content.Context.preferences by preferencesDataStore("preferences")
 internal val setupKey = booleanPreferencesKey("setup_complete")
 internal val reducedMotionKey = booleanPreferencesKey("quiet_motion")
+private val autoplayKey = booleanPreferencesKey("autoplay_videos")
 internal val aiEnabledKey = booleanPreferencesKey("intelligence_enabled")
 
 class MainActivity : ComponentActivity() {
@@ -80,6 +82,8 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val aiEnabled = preferences.data.map { it[aiEnabledKey] ?: false }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val autoplay = preferences.data.map { it[autoplayKey] ?: true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val work = MutableStateFlow<WorkStatus?>(null)
     val notice = MutableStateFlow<String?>(null)
     val issues = MutableStateFlow<List<String>>(emptyList())
@@ -99,14 +103,17 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun completeSetup(name: String) = edit {
-        if (name.isNotBlank() && store.dao.cats().none { it.name == name.trim() }) {
-            store.saveCat(Cat(name = name.trim().take(100)))
+    fun completeSetup() = edit {
+        preferences.edit {
+            it[setupKey] = true
+            if (it[aiEnabledKey] == null) it[aiEnabledKey] = true
         }
-        preferences.edit { it[setupKey] = true }
+        if (preferences.data.first()[aiEnabledKey] == true) ai.enqueue()
     }
 
     fun preferStill(still: Boolean) = edit { preferences.edit { it[reducedMotionKey] = still } }
+
+    fun setAutoplay(enabled: Boolean) = edit { preferences.edit { it[autoplayKey] = enabled } }
 
     fun setAi(enabled: Boolean) = edit {
         preferences.edit { it[aiEnabledKey] = enabled }

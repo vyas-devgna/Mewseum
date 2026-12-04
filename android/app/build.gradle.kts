@@ -91,8 +91,8 @@ android {
         applicationId = "app.mewseum"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
     }
 
     testOptions {
@@ -166,5 +166,7 @@ dependencies {
     implementation(libs.work)
     implementation(libs.onnx)
     implementation(libs.ocr)
+    implementation(libs.telephoto.coil)
+    implementation(libs.coil.gif)
     testImplementation(libs.junit)
 }
