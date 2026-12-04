@@ -24,6 +24,12 @@ val publicModels = listOf(
         "ssd_mobilenet_v1_12-int8.onnx", 9_540_809, "2b79e6a7fb1ec6a33f332b9b10d82d9de4b7b49dcd26b5946921bb356895c954"),
     ModelAsset("details.onnx", "Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701",
         "onnx/model_quantized.onnx", 24_451_943, "3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917"),
+    ModelAsset("portrait-encoder.onnx", "Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8",
+        "mobile_sam_image_encoder.onnx", 28_157_093, "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749"),
+    ModelAsset("portrait-mask.onnx", "Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8",
+        "sam_mask_decoder_single.onnx", 16_501_323, "93915fc7c993ab9d59ab8c9ccd3bce37f7509c81ab4150a74abd4d2abbd8570d"),
+    ModelAsset("enhance.onnx", "skillsafe-ai/realesrgan-x2plus/resolve/8166b63ed4baafea3c2867a01050c6af919527d7",
+        "model.onnx", 67_076_136, "7eb5e9eb507df603c0c04b49b23c86a362e0a01575bfbbac891d970f9c331888"),
 )
 val bundledModels = layout.buildDirectory.dir("generated/mewseum-models")
 val prepareModelAssets = tasks.register("prepareModelAssets") {
@@ -81,8 +87,8 @@ android {
         applicationId = "app.mewseum"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     splits {

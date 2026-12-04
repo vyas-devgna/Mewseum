@@ -37,3 +37,9 @@ Cat groups are suggestions. Select the correct photos and name a new profile or 
 ## Artwork
 
 The Android welcome illustration, Mimi poses and launcher art are bundled locally. Mimi has a transparent idle GIF, a still alternative and a touch reaction. The widget shows static Mimi art. See [art provenance](art/PROVENANCE.md) for the generation and encoding details.
+
+## Photo studio and widgets
+
+Open a photo and choose **Photo studio** for a basic edit, a transparent sticker, a softly blurred background, or enhancement for a small photo. Sticker and portrait previews use the subject you tap. Edits save a separate copy. The [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) encoder and mask decoder and [Real-ESRGAN x2plus](https://github.com/xinntao/Real-ESRGAN) are bundled with the other models. The APK has no Internet permission.
+
+Add **Mimi companion** from the launcher’s widget picker to pet Mimi. Choose **Favorite photo** to display a favorite on your home screen. Tap it to open that memory.

@@ -17,6 +17,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent?) {
         if (intent?.action == "app.mewseum.ADD") model.shortcut.value = Shortcut.Add
         if (intent?.action == "app.mewseum.FAVORITES") model.shortcut.value = Shortcut.Favorites
+        if (intent?.action == WIDGET_MEMORY) model.widgetMemory.value = intent.getStringExtra(MEMORY_ID)
         if (intent?.action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
         val type = intent?.type.orEmpty()
         if (!type.startsWith("image/") && !type.startsWith("video/")) return
@@ -81,12 +83,20 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     val notice = MutableStateFlow<String?>(null)
     val issues = MutableStateFlow<List<String>>(emptyList())
     val shortcut = MutableStateFlow<Shortcut?>(null)
+    val widgetMemory = MutableStateFlow<String?>(null)
     val ai = Intelligence(application)
     internal val petGroups = store.observePetGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val trash = store.dao.observeTrash().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private var active: Job? = null
 
-    init { edit { ai.prepare() } }
+    init {
+        edit { ai.prepare() }
+        viewModelScope.launch {
+            library.map { it.photos.firstOrNull(Memory::favorite) }.distinctUntilChanged().collect {
+                runCatching { FavoriteWidget.refresh(application, it) }
+            }
+        }
+    }
 
     fun completeSetup(name: String) = edit {
         if (name.isNotBlank() && store.dao.cats().none { it.name == name.trim() }) {
@@ -120,6 +130,16 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
         backups.export(uri, selection)
         notice.value = "Backup saved."
     }
+
+    internal fun createStudioCopy(memory: Memory, tool: StudioTool, point: PhotoPoint?, saved: (Memory) -> Unit) =
+        runWork(tool.working) {
+            val copy = store.createStudioCopy(memory, tool, point) { complete, total ->
+                work.value = WorkStatus(tool.working, complete, total)
+            }
+            saved(copy)
+            if (aiEnabled.value) ai.enqueue()
+            notice.value = if (tool == StudioTool.Sticker) "Sticker saved. Share it from the viewer." else "Saved as a new photo"
+        }
 
     fun cancelWork() { active?.cancel() }
 

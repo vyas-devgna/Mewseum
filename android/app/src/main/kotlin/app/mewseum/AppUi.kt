@@ -16,9 +16,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -48,10 +54,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal enum class GalleryTab(val label: String, val artwork: Int? = null) {
-    Home("Today"),
-    Photos("Photos", R.drawable.ic_gallery),
+    Home("Highlights"),
+    Photos("Library", R.drawable.ic_gallery),
     Cats("Cats", R.drawable.ic_cat),
-    Albums("Albums", R.drawable.ic_album)
+    Albums("Collections", R.drawable.ic_album),
+    Search("Search")
 }
 
 private enum class MediaFilter(val label: String, val type: String? = null) {
@@ -72,9 +79,11 @@ fun MewseumApp(model: MewseumModel) {
     val notice by model.notice.collectAsStateWithLifecycle()
     val issues by model.issues.collectAsStateWithLifecycle()
     val shortcut by model.shortcut.collectAsStateWithLifecycle()
+    val memoryLink by model.widgetMemory.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    var tab by rememberSaveable { mutableStateOf(GalleryTab.Home) }
+    var tab by rememberSaveable { mutableStateOf(GalleryTab.Photos) }
+    val libraryScroll = rememberLazyGridState()
     var filter by rememberSaveable { mutableStateOf(MediaFilter.All) }
     var query by rememberSaveable { mutableStateOf("") }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,10 +167,18 @@ fun MewseumApp(model: MewseumModel) {
             model.shortcut.value = null
         }
     }
+    LaunchedEffect(setup, memoryLink, library.photos) {
+        val photoId = memoryLink
+        if (setup == true && photoId != null && library.photos.any { it.id == photoId }) {
+            tab = GalleryTab.Photos
+            detail = photoId
+            model.widgetMemory.value = null
+        }
+    }
     val photosIndexed = index.count { it.state == androidx.work.WorkInfo.State.SUCCEEDED }
-    LaunchedEffect(query, similarTo, enabled, photosIndexed) {
+    LaunchedEffect(query, similarTo, enabled, photosIndexed, tab) {
         visualIds = null
-        if (!enabled || similarTo == null && query.trim().length < 3) return@LaunchedEffect
+        if (!enabled || similarTo == null && (tab != GalleryTab.Search || query.trim().length < 3)) return@LaunchedEffect
         if (similarTo == null) delay(380)
         visualLoading = true
         try {
@@ -176,7 +193,7 @@ fun MewseumApp(model: MewseumModel) {
         }
     }
     BackHandler(detail != null || settings || selected.isNotEmpty() || currentAlbum != null ||
-        currentCat != null || similarTo != null || memoriesView || tab != GalleryTab.Home) {
+        currentCat != null || similarTo != null || memoriesView || tab != GalleryTab.Photos) {
         when {
             settings -> settings = false
             detail != null -> detail = null
@@ -185,7 +202,7 @@ fun MewseumApp(model: MewseumModel) {
             currentCat != null -> currentCat = null
             similarTo != null -> similarTo = null
             memoriesView -> memoriesView = false
-            else -> tab = GalleryTab.Home
+            else -> tab = GalleryTab.Photos
         }
     }
     val shareMemory: (Memory) -> Unit = { memory ->
@@ -203,7 +220,7 @@ fun MewseumApp(model: MewseumModel) {
     val memoryStory = remember(library.photos) { library.photos.filter(Memory::favorite).take(25)
         .ifEmpty { library.photos.take(15) } }
     val gallery by produceState(emptyList<Memory>(), library, filter, query, visualIds, activeAlbum,
-        activeCat, similarTo, memoriesView) {
+        activeCat, similarTo, memoriesView, tab) {
         value = withContext(Dispatchers.Default) {
             val byId = library.photos.associateBy(Memory::id)
             val filterMedia: (Memory) -> Boolean = {
@@ -214,7 +231,7 @@ fun MewseumApp(model: MewseumModel) {
                 activeCat != null -> library.photos.filter { activeCat.id in it.catIds }
                 memoriesView -> memoryStory
                 similarTo != null -> visualIds.orEmpty().mapNotNull(byId::get)
-                query.isBlank() -> library.photos.filter(filterMedia)
+                tab != GalleryTab.Search || query.isBlank() -> library.photos.filter(filterMedia)
                 else -> (searchMemories(library, query, LibraryFilter(filter == MediaFilter.Favorites, filter.type)) +
                     visualIds.orEmpty().mapNotNull(byId::get).filter(filterMedia)).distinctBy(Memory::id)
             }
@@ -222,20 +239,14 @@ fun MewseumApp(model: MewseumModel) {
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (openMemory == null) MaterialTheme.colorScheme.background else Color(0xff0d0e0d),
+        contentWindowInsets = if (openMemory == null) ScaffoldDefaults.contentWindowInsets else WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (setup == true && openMemory == null && selected.isEmpty()) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    GalleryTab.entries.forEach { item ->
-                        NavigationBarItem(selected = tab == item, onClick = {
-                            tab = item; currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false
-                        }, icon = {
-                            val artwork = item.artwork
-                            if (artwork == null) Icon(Icons.Outlined.Home, null)
-                            else Icon(painterResource(artwork), null)
-                        }, label = { Text(item.label) })
-                    }
+                FloatingGalleryNavigation(tab, quiet) { next ->
+                    tab = next; currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false
+                    if (next != GalleryTab.Photos) filter = MediaFilter.All
                 }
             }
         }
@@ -258,6 +269,7 @@ fun MewseumApp(model: MewseumModel) {
                     if (enabled) model.ai.enqueue()
                     model.notice.value = "Edited copy saved"
                 } },
+                onStudio = { tool, point -> model.createStudioCopy(openMemory, tool, point) { detail = it.id } },
                 onDelete = { model.edit {
                     model.store.trash(openMemory); detail = null
                     undoTrash = openMemory
@@ -269,11 +281,12 @@ fun MewseumApp(model: MewseumModel) {
                     title = activeAlbum?.name ?: activeCat?.name ?: when {
                         similarTo != null -> "Similar photos"
                         memoriesView -> "Little moments"
-                        tab == GalleryTab.Home -> "Mewseum"
+                        tab == GalleryTab.Photos && library.photos.isEmpty() -> "Mewseum"
                         else -> tab.label
                     },
-                    back = if (viewingSubgallery) ({
+                    back = if (viewingSubgallery || tab == GalleryTab.Home) ({
                         currentAlbum = null; currentCat = null; similarTo = null; memoriesView = false; selected = arrayListOf()
+                        if (tab == GalleryTab.Home) tab = GalleryTab.Photos
                     }) else null,
                     settings = { settings = true },
                     action = when {
@@ -319,31 +332,8 @@ fun MewseumApp(model: MewseumModel) {
                     )
                 }
                 when {
-                    tab == GalleryTab.Photos || viewingSubgallery -> {
-                        if (!viewingSubgallery && selected.isEmpty()) {
-                            SearchTools(query, { query = it }, filter, { filter = it }, visualLoading,
-                                denseGrid, { denseGrid = !denseGrid })
-                        }
-                        Gallery(
-                            gallery, selected, model.store, denseGrid, query.isBlank() && !viewingSubgallery,
-                            onClick = { memory ->
-                                if (selected.isEmpty()) detail = memory.id else selected = toggle(selected, memory.id)
-                            },
-                            onLongClick = { selected = toggle(selected, it.id) },
-                            empty = {
-                                EmptyLibrary(
-                                    if (similarTo != null) "No close matches yet"
-                                    else if (query.isNotBlank() && !viewingSubgallery) "No matching memories" else "Nothing here yet",
-                                    if (similarTo != null) "Try again after you’ve added more photos."
-                                    else if (query.isNotBlank() && !viewingSubgallery) "Try another search or clear a filter."
-                                    else if (viewingSubgallery) "Add memories from Photos or a memory’s details."
-                                    else "Add a photo or video from your phone to begin.",
-                                    action = if (query.isBlank() && !viewingSubgallery) ({ Button(onClick = add) { Text("Add memories") } }) else null,
-                                )
-                            },
-                        )
-                    }
-                    tab == GalleryTab.Home -> Home(
+                    tab == GalleryTab.Home && !viewingSubgallery ||
+                        tab == GalleryTab.Photos && library.photos.isEmpty() && !viewingSubgallery -> Home(
                         library, model.store, quiet, add, takePhoto, restoreAction, enabled, indexing,
                         reviewCount = proposedGroups.size,
                         enableOrganizing = { model.setAi(true) },
@@ -353,6 +343,38 @@ fun MewseumApp(model: MewseumModel) {
                         photos = { tab = GalleryTab.Photos; filter = MediaFilter.All; query = ""; similarTo = null },
                         open = { detail = it.id },
                     )
+                    tab == GalleryTab.Photos || tab == GalleryTab.Search || viewingSubgallery -> {
+                        if (!viewingSubgallery && selected.isEmpty()) {
+                            if (tab == GalleryTab.Search) {
+                                SearchTools(query, { query = it }, visualLoading)
+                            } else {
+                                LibraryToolbar(filter, { filter = it }, denseGrid, { denseGrid = !denseGrid },
+                                    onHighlights = { tab = GalleryTab.Home })
+                            }
+                        }
+                        if (tab == GalleryTab.Search && query.isBlank() && !viewingSubgallery && selected.isEmpty()) {
+                            SearchStart(enabled, library.photos.isNotEmpty(), { model.setAi(true) }, { query = it })
+                        } else {
+                            Gallery(
+                                gallery, selected, model.store, denseGrid, tab == GalleryTab.Photos && !viewingSubgallery,
+                                scroll = if (tab == GalleryTab.Photos && !viewingSubgallery) libraryScroll else null,
+                                onClick = { memory ->
+                                    if (selected.isEmpty()) detail = memory.id else selected = toggle(selected, memory.id)
+                                },
+                                onLongClick = { selected = toggle(selected, it.id) },
+                                empty = {
+                                    EmptyLibrary(
+                                        if (similarTo != null) "No close matches yet"
+                                        else if (tab == GalleryTab.Search) "No matching memories" else "Nothing here yet",
+                                        if (similarTo != null) "Try again after you’ve added more photos."
+                                        else if (tab == GalleryTab.Search) "Try a shorter or more familiar search."
+                                        else if (viewingSubgallery) "Add memories from Library or a memory’s details."
+                                        else "Memories you add will appear here.",
+                                    )
+                                },
+                            )
+                        }
+                    }
                     tab == GalleryTab.Cats -> CatList(library, model.store, { currentCat = it.id },
                         if (enabled) proposedGroups else emptyList(), { groupToReview = it },
                         add = { editCat = Cat(name = "") })
@@ -574,45 +596,86 @@ private fun Home(library: LibrarySnapshot, store: LibraryStore, quiet: Boolean, 
 }
 
 @Composable
-private fun SearchTools(query: String, change: (String) -> Unit, filter: MediaFilter,
-    setFilter: (MediaFilter) -> Unit, loading: Boolean, dense: Boolean, toggleDensity: () -> Unit) {
-    Column(Modifier.padding(horizontal = 15.dp, vertical = 6.dp)) {
+private fun SearchTools(query: String, change: (String) -> Unit, loading: Boolean) {
+    val focus = LocalFocusManager.current
+    Column(Modifier.padding(horizontal = 17.dp, vertical = 6.dp)) {
         OutlinedTextField(query, change, Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.extraLarge,
-            leadingIcon = { Icon(Icons.Outlined.Search, null) }, label = { Text("Find a memory") },
+            leadingIcon = { Icon(Icons.Outlined.Search, null) }, label = { Text("Photos, cats, or words") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             trailingIcon = if (query.isBlank()) null else ({
                 IconButton(onClick = { change("") }) { Icon(Icons.Default.Close, "Clear search") }
             }))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                MediaFilter.entries.forEach { value ->
-                    FilterChip(filter == value, { setFilter(value) }, label = { Text(value.label) })
-                }
-            }
-            IconButton(toggleDensity) {
-                Icon(painterResource(R.drawable.ic_gallery), if (dense) "Larger photos" else "Smaller photos")
-            }
-        }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 
 @Composable
+private fun SearchStart(enabled: Boolean, hasMemories: Boolean, optIn: () -> Unit, search: (String) -> Unit) {
+    LazyColumn(contentPadding = PaddingValues(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            if (!hasMemories) {
+                EmptyLibrary("Find a little moment", "Photos appear in search after you add them to your library.")
+            } else {
+                Text("Find a little moment", style = MaterialTheme.typography.headlineMedium)
+                if (enabled) {
+                    Text("Try a name, something you remember, or words from a photo.")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("In a box", "By the window", "Sleeping", "Favorites").forEach { suggestion ->
+                            SuggestionChip({ search(suggestion) }, label = { Text(suggestion) })
+                        }
+                    }
+                } else {
+                    Text("Mimi can find scenes and text right on your phone.")
+                    TextButton(optIn) { Text("Organize for me") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryToolbar(filter: MediaFilter, setFilter: (MediaFilter) -> Unit, dense: Boolean,
+    toggleDensity: () -> Unit, onHighlights: () -> Unit) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onHighlights) {
+                Icon(Icons.Default.Star, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Highlights")
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(toggleDensity) {
+                Icon(painterResource(R.drawable.ic_gallery), if (dense) "Larger photos" else "Smaller photos")
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MediaFilter.entries.forEach { value ->
+                FilterChip(filter == value, { setFilter(value) }, label = { Text(value.label) })
+            }
+        }
+    }
+}
+
+@Composable
 private fun Gallery(photos: List<Memory>, selected: List<String>, store: LibraryStore, dense: Boolean,
-    dates: Boolean, onClick: (Memory) -> Unit, onLongClick: (Memory) -> Unit, empty: @Composable () -> Unit) {
+    dates: Boolean, scroll: LazyGridState?, onClick: (Memory) -> Unit, onLongClick: (Memory) -> Unit,
+    empty: @Composable () -> Unit) {
     if (photos.isEmpty()) {
         LazyColumn { item { empty() } }
         return
     }
     val groups = remember(photos, dates) {
         if (!dates) mapOf(null to photos)
-        else photos.sortedByDescending { it.capturedAt ?: it.importedAt }.groupBy { (it.capturedAt ?: it.importedAt).take(10) }
+        else photos.sortedByDescending { it.capturedAt ?: it.importedAt }.groupBy { (it.capturedAt ?: it.importedAt).take(7) }
     }
-    LazyVerticalGrid(GridCells.Adaptive(if (dense) 107.dp else 160.dp), contentPadding = PaddingValues(12.dp),
+    LazyVerticalGrid(GridCells.Adaptive(if (dense) 107.dp else 160.dp), state = scroll ?: rememberLazyGridState(),
+        contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         groups.forEach { (date, memories) ->
             if (date != null) item("date-$date", span = { GridItemSpan(maxLineSpan) }) {
                 val label = runCatching {
-                    java.time.LocalDate.parse(date).format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG))
+                    java.time.YearMonth.parse(date).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy"))
                 }.getOrDefault(date)
                 Text(label, Modifier.padding(start = 4.dp, top = 11.dp, bottom = 5.dp), style = MaterialTheme.typography.titleMedium)
             }

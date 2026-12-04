@@ -363,12 +363,41 @@ class LibraryStore private constructor(val context: Context) {
         }
     }
 
-    private suspend fun saveCreation(bitmap: Bitmap, name: String, caption: String, cats: List<String>, captured: String?): Memory =
+    internal suspend fun createStudioCopy(memory: Memory, tool: StudioTool, point: PhotoPoint?,
+        progress: (Int, Int) -> Unit): Memory = withContext(Dispatchers.IO) {
+        require(!memory.isVideo)
+        if (tool == StudioTool.Enhance) {
+            require(maxOf(memory.width, memory.height) <= 1024) { "Enhance is for photos up to 1,024 pixels on the long side." }
+        }
+        val source = requireNotNull(decodedPreview(memory, if (tool == StudioTool.Enhance) 1024 else 1400))
+        try {
+            val result = if (tool == StudioTool.Enhance) enhancePhoto(context, source, progress)
+                else portraitEffect(context, source, requireNotNull(point), tool == StudioTool.Sticker)
+            try {
+                val sticker = tool == StudioTool.Sticker
+                val name = when (tool) {
+                    StudioTool.Sticker -> "Mewseum sticker.png"
+                    StudioTool.Portrait -> "Mewseum portrait.jpg"
+                    StudioTool.Enhance -> "Enhanced photo.jpg"
+                }
+                saveCreation(result, name, memory.caption, memory.catIds, memory.capturedAt,
+                    if (sticker) "image/png" else "image/jpeg")
+            } finally {
+                result.recycle()
+            }
+        } finally {
+            source.recycle()
+        }
+    }
+
+    private suspend fun saveCreation(bitmap: Bitmap, name: String, caption: String, cats: List<String>,
+        captured: String?, mime: String = "image/jpeg"): Memory =
         writes.withLock {
             prepareStorage()
-            val temporary = File.createTempFile("edit-", ".jpg", stage)
+            val temporary = File.createTempFile("edit-", ".${originalExtension(mime)}", stage)
+            val compression = if (mime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
             try {
-                check(temporary.outputStream().buffered().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }) {
+                check(temporary.outputStream().buffered().use { bitmap.compress(compression, 92, it) }) {
                     "Couldn’t save this photo."
                 }
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -386,7 +415,7 @@ class LibraryStore private constructor(val context: Context) {
                     dao.removeTrash(duplicate.id)
                     return@withLock duplicate
                 }
-                val record = Memory(fileName = name, mimeType = "image/jpeg", byteSize = temporary.length(),
+                val record = Memory(fileName = name, mimeType = mime, byteSize = temporary.length(),
                     width = bitmap.width, height = bitmap.height, hash = hash, capturedAt = captured,
                     caption = caption, catIds = cats)
                 val target = fileFor(record)

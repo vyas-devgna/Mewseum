@@ -2,6 +2,16 @@ package app.mewseum
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.isSpecified
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -27,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
@@ -47,16 +58,38 @@ import androidx.work.WorkInfo
 internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, store: LibraryStore,
     nearby: List<Memory>, back: () -> Unit, navigate: (Memory) -> Unit,
     onShare: () -> Unit, onAlbum: () -> Unit, onChange: ((Memory) -> Memory) -> Unit,
-    onSimilar: (() -> Unit)?, onEditPhoto: (Int, Boolean, Float) -> Unit, onDelete: () -> Unit) {
-    val context = LocalContext.current
+    onSimilar: (() -> Unit)?, onEditPhoto: (Int, Boolean, Float) -> Unit,
+    onStudio: (StudioTool, PhotoPoint?) -> Unit, onDelete: () -> Unit) {
+    val activity = LocalActivity.current
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val lightStatus = bars?.isAppearanceLightStatusBars
+        val lightNav = bars?.isAppearanceLightNavigationBars
+        if (bars != null) {
+            bars.isAppearanceLightStatusBars = false
+            bars.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (bars != null) {
+                bars.isAppearanceLightStatusBars = lightStatus == true
+                bars.isAppearanceLightNavigationBars = lightNav == true
+            }
+        }
+    }
     var edit by rememberSaveable(memory.id) { mutableStateOf(false) }
+    var info by rememberSaveable(memory.id) { mutableStateOf(false) }
     var delete by rememberSaveable(memory.id) { mutableStateOf(false) }
     var quickEdit by rememberSaveable(memory.id) { mutableStateOf(false) }
+    var studio by rememberSaveable(memory.id) { mutableStateOf(false) }
+    var subjectTool by rememberSaveable(memory.id) { mutableStateOf<StudioTool?>(null) }
+    var chrome by rememberSaveable { mutableStateOf(true) }
     val photos = if (nearby.any { it.id == memory.id }) nearby else listOf(memory)
     val pager = rememberPagerState(photos.indexOfFirst { it.id == memory.id }.coerceAtLeast(0)) { photos.size }
+    val strip = rememberLazyListState()
     val currentPhotos by rememberUpdatedState(photos)
     val onNavigate by rememberUpdatedState(navigate)
-    LaunchedEffect(memory.id, photos.map(Memory::id)) {
+    LaunchedEffect(memory.id, photos) {
         val requested = photos.indexOfFirst { it.id == memory.id }
         if (requested >= 0 && pager.settledPage != requested && !pager.isScrollInProgress) {
             pager.scrollToPage(requested)
@@ -65,78 +98,89 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { page -> currentPhotos.getOrNull(page)?.let(onNavigate) }
     }
+    LaunchedEffect(pager.settledPage, chrome) {
+        if (chrome && photos.size > 1) strip.animateScrollToItem((pager.settledPage - 2).coerceAtLeast(0))
+    }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Memory", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconButton(onClick = {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
-                onChange { it.copy(favorite = !it.favorite) }
-            }) {
-                Icon(if (memory.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                    if (memory.favorite) "Remove favorite" else "Favorite")
-            }
-            IconButton(onShare) { Icon(Icons.Default.Share, "Share original") }
+    val scope = rememberCoroutineScope()
+    Box(modifier.fillMaxSize().background(Color(0xff0d0e0d))) {
+        HorizontalPager(pager, modifier = Modifier.fillMaxSize(), key = { photos[it].id }) { page ->
+            val photo = photos[page]
+            val frame = Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape)
+            if (photo.isVideo && page == pager.settledPage) {
+                val playableFrame = if (chrome) frame.statusBarsPadding().navigationBarsPadding()
+                    .padding(top = 50.dp, bottom = if (photos.size > 1) 117.dp else 67.dp) else frame
+                VideoViewer(photo, store, playableFrame)
+            } else if (photo.isVideo) MemoryImage(store, photo, frame, detail = true)
+            else ZoomablePhoto(store, photo, frame) { chrome = !chrome }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            item {
-                HorizontalPager(pager, modifier = Modifier.fillMaxWidth().heightIn(min = 230.dp, max = 370.dp),
-                    key = { photos[it].id }) { page ->
-                    val photo = photos[page]
-                    val frame = Modifier.fillMaxWidth().aspectRatio(1.12f)
-                        .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceVariant)
-                    if (photo.isVideo && page == pager.settledPage) VideoViewer(photo, store, frame)
-                    else if (photo.isVideo) MemoryImage(store, photo, frame, detail = true)
-                    else ZoomablePhoto(store, photo, frame)
+        AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+            Row(
+                Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0xca080908), Color.Transparent))).statusBarsPadding().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ViewerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to library", back)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val timestamp = (memory.capturedAt ?: memory.importedAt).take(10)
+                    val day = runCatching { java.time.LocalDate.parse(timestamp).format(
+                        java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)) }.getOrDefault(timestamp)
+                    Text(day, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    if (photos.size > 1) Text("${pager.settledPage + 1} of ${photos.size}", color = Color(0xffe5e5e2),
+                        style = MaterialTheme.typography.labelMedium)
                 }
+                ViewerButton(Icons.Default.Info, "Photo information") { info = true }
             }
-            item {
-                Text(memory.caption.ifBlank { memory.fileName }, style = MaterialTheme.typography.headlineMedium)
-                Text(if (memory.capturedAt == null) "Added ${memory.importedAt.take(10)}"
-                    else "Captured ${memory.capturedAt.take(10)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    if (!memory.isVideo) Button(onClick = { quickEdit = true }) { Text("Edit photo") }
-                    OutlinedButton(onAlbum) { Text("Add to album") }
-                    TextButton(onClick = { edit = true }) { Text("Details") }
-                    onSimilar?.let { TextButton(it) { Text("Find similar") } }
-                }
-            }
-            val names = cats.filter { it.id in memory.catIds }.map(Cat::name)
-            if (names.isNotEmpty() || memory.tags.isNotEmpty()) item {
-                Text((names + memory.tags).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
-            }
-            memory.sourceUrl?.takeIf(::validSource)?.let { link ->
-                item {
-                    TextButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
-                    }) { Text("Open source link") }
-                }
-            }
-            val pending = memory.suggestedTags.filter { it !in memory.tags && it !in memory.rejectedTags }
-            if (pending.isNotEmpty()) item {
-                Text("Suggested tags", style = MaterialTheme.typography.titleLarge)
-                for (tag in pending) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(tag, Modifier.weight(1f))
-                        IconButton(onClick = {
-                            onChange { latest -> latest.copy(tags = cleanTags(latest.tags + tag),
-                                suggestedTags = latest.suggestedTags - tag, rejectedTags = latest.rejectedTags - tag) }
-                        }) { Icon(Icons.Default.Check, "Accept $tag") }
-                        IconButton(onClick = {
-                            onChange { latest -> latest.copy(suggestedTags = latest.suggestedTags - tag,
-                                rejectedTags = cleanTags(latest.rejectedTags + tag)) }
-                        }) { Icon(Icons.Default.Close, "Dismiss $tag") }
+        }
+        AnimatedVisibility(chrome, modifier = Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            Column(
+                Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color.Transparent, Color(0xca080908), Color(0xff0d0e0d))))
+                    .navigationBarsPadding().padding(top = 19.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (photos.size > 1) {
+                    LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp)) {
+                        items(photos.size, key = { photos[it].id }) { index ->
+                            val photo = photos[index]
+                            val selected = pager.settledPage == index
+                            Surface(onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                                modifier = Modifier.size(47.dp, 45.dp).then(
+                                    if (selected) Modifier.border(1.dp, Color.White, MaterialTheme.shapes.small) else Modifier),
+                                shape = MaterialTheme.shapes.small) {
+                                MemoryImage(store, photo, Modifier.fillMaxSize())
+                            }
+                        }
                     }
                 }
-            }
-            item {
-                TextButton(onClick = { delete = true }) {
-                    Text("Move to Recently deleted", color = MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally)) {
+                    ViewerButton(Icons.Default.Share, "Share", onShare)
+                    ViewerButton(if (memory.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                        if (memory.favorite) "Remove favorite" else "Favorite") {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                        onChange { it.copy(favorite = !it.favorite) }
+                    }
+                    if (!memory.isVideo) ViewerButton(Icons.Default.Star, "Photo studio") { studio = true }
+                    ViewerButton(Icons.Default.MoreVert, "More photo actions") { info = true }
                 }
             }
+        }
+    }
+    if (info) PhotoInformation(memory, cats, { info = false }, onChange, edit = { info = false; edit = true },
+        album = { info = false; onAlbum() }, similar = onSimilar?.let { { info = false; it() } },
+        remove = { info = false; delete = true })
+    if (studio) StudioActions(memory, close = { studio = false },
+        edit = { studio = false; quickEdit = true },
+        selected = { tool ->
+            studio = false
+            if (tool == StudioTool.Enhance) onStudio(tool, null) else subjectTool = tool
+        })
+    subjectTool?.let { tool ->
+        ChooseSubject(memory, store, tool, close = { subjectTool = null }) { point ->
+            subjectTool = null
+            onStudio(tool, point)
         }
     }
     if (edit) MemoryEditor(memory, cats, { edit = false }) { caption, tags, catIds, url ->
@@ -155,27 +199,134 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
 }
 
 @Composable
-private fun ZoomablePhoto(store: LibraryStore, photo: Memory, modifier: Modifier) {
+private fun ViewerButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: () -> Unit) {
+    IconButton(action, modifier = Modifier.size(48.dp).background(Color(0x80333132), CircleShape)) {
+        Icon(icon, label, tint = Color.White)
+    }
+}
+
+@Composable
+private fun ZoomablePhoto(store: LibraryStore, photo: Memory, modifier: Modifier, toggleChrome: () -> Unit) {
     var zoom by remember(photo.id) { mutableFloatStateOf(1f) }
     var position by remember(photo.id) { mutableStateOf(Offset.Zero) }
-    val transform = rememberTransformableState { change, pan, _ ->
-        zoom = (zoom * change).coerceIn(1f, 4f)
-        position = if (zoom <= 1f) Offset.Zero else position + pan
+    var viewport by remember(photo.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val toggle by rememberUpdatedState(toggleChrome)
+    val transform = rememberTransformableState { centroid, change, pan, _ ->
+        val next = (zoom * change).coerceIn(1f, 6f)
+        val center = Offset(viewport.width / 2f, viewport.height / 2f)
+        val pin = if (centroid.isSpecified) centroid - center else Offset.Zero
+        val ratio = next / zoom
+        position = if (next <= 1f) Offset.Zero else position * ratio + pin * (1f - ratio) + pan
+        zoom = next
     }
-    Box(modifier.transformable(transform, canPan = { zoom > 1f }).pointerInput(photo.id) {
-        detectTapGestures(onDoubleTap = {
-            zoom = if (zoom == 1f) 2.4f else 1f
-            position = Offset.Zero
-        })
-    }, contentAlignment = Alignment.Center) {
+    Box(modifier.onSizeChanged { viewport = it }.transformable(transform, canPan = { zoom > 1f })
+        .pointerInput(photo.id) {
+            detectTapGestures(onTap = { toggle() }, onDoubleTap = { point ->
+                val next = if (zoom == 1f) 2.5f else 1f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                position = if (next == 1f) Offset.Zero else (point - center) * (1f - next)
+                zoom = next
+            })
+        }, contentAlignment = Alignment.Center) {
         MemoryImage(store, photo, Modifier.matchParentSize().graphicsLayer {
-            val limitX = size.width * (zoom - 1f) / 2f
-            val limitY = size.height * (zoom - 1f) / 2f
+            val fit = minOf(size.width / photo.width.coerceAtLeast(1), size.height / photo.height.coerceAtLeast(1))
+            val limitX = ((photo.width * fit * zoom - size.width) / 2f).coerceAtLeast(0f)
+            val limitY = ((photo.height * fit * zoom - size.height) / 2f).coerceAtLeast(0f)
             translationX = position.x.coerceIn(-limitX, limitX)
             translationY = position.y.coerceIn(-limitY, limitY)
             scaleX = zoom
             scaleY = zoom
         }, detail = true)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
+    change: ((Memory) -> Memory) -> Unit, edit: () -> Unit, album: () -> Unit,
+    similar: (() -> Unit)?, remove: () -> Unit) {
+    val context = LocalContext.current
+    ModalBottomSheet(onDismissRequest = close) {
+        LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            item {
+                Text(memory.caption.ifBlank { "About this memory" }, style = MaterialTheme.typography.headlineMedium)
+                Text(memory.fileName, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val names = cats.filter { it.id in memory.catIds }.map(Cat::name)
+                if (names.isNotEmpty() || memory.tags.isNotEmpty()) Text((names + memory.tags).joinToString(" · "))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(edit) { Text("Edit details") }
+                    OutlinedButton(album) { Text("Add to album") }
+                    similar?.let { TextButton(it) { Text("Find similar") } }
+                }
+            }
+            memory.sourceUrl?.takeIf(::validSource)?.let { link ->
+                item { TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                }) { Text("Open source link") } }
+            }
+            val pending = memory.suggestedTags.filter { it !in memory.tags && it !in memory.rejectedTags }
+            if (pending.isNotEmpty()) item { Text("Suggested tags", style = MaterialTheme.typography.titleLarge) }
+            items(pending, key = { it }) { tag ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tag, Modifier.weight(1f))
+                    IconButton(onClick = {
+                        change { latest -> latest.copy(tags = cleanTags(latest.tags + tag),
+                            suggestedTags = latest.suggestedTags - tag, rejectedTags = latest.rejectedTags - tag) }
+                    }) { Icon(Icons.Default.Check, "Accept $tag") }
+                    IconButton(onClick = {
+                        change { latest -> latest.copy(suggestedTags = latest.suggestedTags - tag,
+                            rejectedTags = cleanTags(latest.rejectedTags + tag)) }
+                    }) { Icon(Icons.Default.Close, "Dismiss $tag") }
+                }
+            }
+            item { TextButton(remove) { Text("Move to Recently deleted", color = MaterialTheme.colorScheme.error) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StudioActions(memory: Memory, close: () -> Unit, edit: () -> Unit, selected: (StudioTool) -> Unit) {
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Photo studio", style = MaterialTheme.typography.headlineMedium)
+            OutlinedButton(edit, Modifier.fillMaxWidth()) { Text("Crop, rotate, or brighten") }
+            StudioTool.entries.filter { it != StudioTool.Enhance || maxOf(memory.width, memory.height) <= 1024 }
+                .forEach { tool -> FilledTonalButton({ selected(tool) }, Modifier.fillMaxWidth()) { Text(tool.label) } }
+            Text("Edits are saved as new photos.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChooseSubject(photo: Memory, store: LibraryStore, tool: StudioTool, close: () -> Unit,
+    save: (PhotoPoint) -> Unit) {
+    var point by remember { mutableStateOf<PhotoPoint?>(null) }
+    ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tool.label, style = MaterialTheme.typography.headlineMedium)
+            Text("Tap the part you want to keep.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BoxWithConstraints(Modifier.fillMaxWidth().height(254.dp).clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                val ratio = photo.width.toFloat() / photo.height.coerceAtLeast(1)
+                val width = minOf(maxWidth, maxHeight * ratio)
+                val height = width / ratio
+                val p = point
+                Box(Modifier.size(width, height).pointerInput(photo.id) {
+                    detectTapGestures { pixel ->
+                        point = PhotoPoint((pixel.x / size.width).coerceIn(0f, 1f), (pixel.y / size.height).coerceIn(0f, 1f))
+                    }
+                }) {
+                    MemoryImage(store, photo, Modifier.matchParentSize(), detail = true)
+                    if (p != null) Box(Modifier.offset(x = width * p.x - 11.dp, y = height * p.y - 11.dp)
+                        .size(22.dp).border(2.dp, Color.White, CircleShape).background(Color(0x708ebc47), CircleShape))
+                }
+            }
+            Button(onClick = { point?.let(save) }, enabled = point != null, modifier = Modifier.fillMaxWidth()) {
+                Text(if (tool == StudioTool.Sticker) "Save sticker" else "Save portrait")
+            }
+        }
     }
 }
 

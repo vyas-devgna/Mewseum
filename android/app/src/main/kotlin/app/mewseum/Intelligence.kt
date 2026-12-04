@@ -34,7 +34,7 @@ private const val EDGE = 224
 private const val EMBEDDING = 512
 internal const val PET_VECTOR_SIZE = 384
 private val gate = Mutex()
-private val environment by lazy { OrtEnvironment.getEnvironment() }
+internal val environment by lazy { OrtEnvironment.getEnvironment() }
 private val sceneMean = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
 private val sceneDeviation = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
 private val detailMean = floatArrayOf(.485f, .456f, .406f)
@@ -216,7 +216,7 @@ internal fun similarity(a: FloatArray, b: FloatArray): Float {
     return score
 }
 
-private fun modelSession(context: Context, asset: String): OrtSession =
+internal fun modelSession(context: Context, asset: String): OrtSession =
     context.assets.openFd("models/$asset").use { descriptor ->
         descriptor.createInputStream().use { stream ->
             val model = stream.channel.map(FileChannel.MapMode.READ_ONLY, descriptor.startOffset, descriptor.length)

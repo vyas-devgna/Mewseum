@@ -1,13 +1,25 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/mimi_widget"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:padding="8dp">
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="6dp">
     <ImageView
+        android:id="@+id/mimi_widget_pet"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:scaleType="fitCenter"
-        android:contentDescription="@string/widget_open"
-        android:src="@drawable/mimi_purr"/>
-</FrameLayout>
+        android:contentDescription="@string/widget_pet"
+        android:src="@drawable/nav_mimi_idle_1"/>
+    <TextView
+        android:id="@+id/mimi_widget_open"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="36dp"
+        android:gravity="center"
+        android:textColor="#442B21"
+        android:text="@string/widget_open"
+        android:textSize="12sp"/>
+</LinearLayout>
