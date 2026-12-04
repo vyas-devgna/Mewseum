@@ -40,31 +40,31 @@ internal data class MuseumColors(
     val destructive: Color,
 )
 
-// Ink on paper with one red signal: black controls, white cards, a warm-free grey ground.
+// Warm paper and clay: cream grounds, espresso text, terracotta controls and a honey highlight.
 internal val daylight = MuseumColors(
-    label = Color(0xff0a0a0a),
-    secondaryLabel = Color(0xff4a4a4f),
-    tertiaryLabel = Color(0xff66666b),
-    systemBackground = Color.White,
-    secondarySystemBackground = Color.White,
-    groupedBackground = Color(0xfff2f2f0),
-    separator = Color(0xffd8d8d4),
-    fill = Color(0xffe8e8e5),
-    tint = Color(0xff0a0a0a),
-    destructive = Color(0xffc3141c),
+    label = Color(0xff2e2118),
+    secondaryLabel = Color(0xff6a5444),
+    tertiaryLabel = Color(0xff7a6352),
+    systemBackground = Color(0xfffbf3e7),
+    secondarySystemBackground = Color(0xfffffaf2),
+    groupedBackground = Color(0xfff4e9d8),
+    separator = Color(0xffe6d5bd),
+    fill = Color(0xffeedfc9),
+    tint = Color(0xffa9471f),
+    destructive = Color(0xffb3261e),
 )
 
 internal val twilight = MuseumColors(
-    label = Color(0xfff5f5f5),
-    secondaryLabel = Color(0xffb8b8bc),
-    tertiaryLabel = Color(0xff94949a),
-    systemBackground = Color.Black,
-    secondarySystemBackground = Color(0xff161616),
-    groupedBackground = Color(0xff0c0c0c),
-    separator = Color(0xff2e2e30),
-    fill = Color(0xff262628),
-    tint = Color(0xfff5f5f5),
-    destructive = Color(0xffff6b72),
+    label = Color(0xfff7ecdd),
+    secondaryLabel = Color(0xffcdbba6),
+    tertiaryLabel = Color(0xffa89580),
+    systemBackground = Color(0xff1c1511),
+    secondarySystemBackground = Color(0xff261d17),
+    groupedBackground = Color(0xff14100d),
+    separator = Color(0xff3a2d24),
+    fill = Color(0xff33271f),
+    tint = Color(0xfff0a878),
+    destructive = Color(0xffff8a80),
 )
 
 private val morning = daylight.run {
@@ -73,8 +73,8 @@ private val morning = daylight.run {
         primaryContainer = fill, onPrimaryContainer = label,
         secondary = secondaryLabel, onSecondary = Color.White,
         secondaryContainer = fill, onSecondaryContainer = label,
-        tertiary = Color(0xffd71921), onTertiary = Color.White,
-        tertiaryContainer = Color(0xffffe3e4), onTertiaryContainer = Color(0xff5a0b0f),
+        tertiary = Color(0xffe8a33d), onTertiary = Color(0xff2e2118),
+        tertiaryContainer = Color(0xfffde7bd), onTertiaryContainer = Color(0xff4a3009),
         background = groupedBackground, onBackground = label,
         surface = secondarySystemBackground, onSurface = label,
         surfaceVariant = fill, onSurfaceVariant = secondaryLabel,
@@ -87,19 +87,19 @@ private val morning = daylight.run {
 
 private val night = twilight.run {
     darkColorScheme(
-        primary = tint, onPrimary = Color.Black,
+        primary = tint, onPrimary = Color(0xff2e1408),
         primaryContainer = fill, onPrimaryContainer = label,
-        secondary = secondaryLabel, onSecondary = Color.Black,
+        secondary = secondaryLabel, onSecondary = Color(0xff2e1408),
         secondaryContainer = fill, onSecondaryContainer = label,
-        tertiary = Color(0xffff4a52), onTertiary = Color.Black,
-        tertiaryContainer = Color(0xff3a1214), onTertiaryContainer = Color(0xffffd9db),
+        tertiary = Color(0xfff2b95c), onTertiary = Color(0xff2e2118),
+        tertiaryContainer = Color(0xff4a3515), onTertiaryContainer = Color(0xfffde7bd),
         background = groupedBackground, onBackground = label,
         surface = secondarySystemBackground, onSurface = label,
         surfaceVariant = fill, onSurfaceVariant = secondaryLabel,
         surfaceContainerLow = systemBackground, surfaceContainer = secondarySystemBackground,
         surfaceContainerHigh = fill, surfaceContainerHighest = fill,
         outline = tertiaryLabel, outlineVariant = separator,
-        error = destructive, onError = Color(0xff47040e),
+        error = destructive, onError = Color(0xff4a0e08),
     )
 }
 

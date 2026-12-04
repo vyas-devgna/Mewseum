@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
 import kotlin.math.abs
@@ -49,6 +50,9 @@ internal class MimiPlacement {
         motion.chase(slot)
     }
 }
+
+/** The ledge a dropped Mimi falls onto: a card, or the tab bar, plus the top-left y where her box comes to rest. */
+private class Landing(val perch: Pair<Any, Rect>?, val rail: Rect?, val y: Float)
 
 internal val LocalMimiPlacement = staticCompositionLocalOf<MimiPlacement?> { null }
 
@@ -145,13 +149,28 @@ internal fun MimiStage(
             placement.lastSeen = at
             return at
         }
-        fun perchUnder(at: Offset): Pair<Any, Rect>? {
+        // Where she comes to rest if let go at this spot: the nearest ledge beneath her feet, whether that is a card
+        // she hovers over or the tab bar. Nothing below her means the bottom of the screen.
+        fun landingFor(at: Offset): Landing {
             val center = at.x + windowOrigin.x + petWidth / 2
             val feet = at.y + windowOrigin.y + petHeight
-            return placement.perches.entries.filter { (_, rect) ->
-                center in rect.left..rect.right && feet in rect.top - petHeight * .45f..rect.top + petHeight * .75f
-            }.minByOrNull { (_, rect) -> abs(feet - rect.top) }?.toPair()
+            val reach = feet - petHeight * .45f
+            val ledge = placement.perches.entries.filter { (_, rect) -> center in rect.left..rect.right && rect.top >= reach }
+                .minByOrNull { (_, rect) -> rect.top }?.toPair()
+            val bar = placement.rail?.takeIf { onRail && center in it.left..it.right && it.top >= reach }
+            val onBar = bar != null && (ledge == null || bar.top <= ledge.second.top)
+            val surface = when {
+                onBar -> bar!!.top
+                ledge != null -> ledge.second.top + paws
+                else -> windowOrigin.y + height
+            }
+            return Landing(if (onBar) null else ledge, if (onBar) bar else null,
+                (surface - windowOrigin.y - petHeight).coerceIn(0f, yMax))
         }
+        val scope = rememberCoroutineScope()
+        var falling by remember { mutableStateOf(false) }
+        val gravity = with(density) { 3400.dp.toPx() }
+        val terminal = with(density) { 2200.dp.toPx() }
         var hover by remember { mutableStateOf<Any?>(null) }
         val ready = placement.parked != null || onRail && placement.rail != null
         if (ready && width > 0 && height > 0) {
@@ -160,23 +179,46 @@ internal fun MimiStage(
             val drag = Modifier.pointerInput(rtl, width, height, onRail, animate) {
                 fun finish() {
                     val at = held ?: return
-                    val rail = placement.rail?.takeIf { onRail }
+                    if (falling) return
+                    val landing = landingFor(at)
                     val center = at.x + windowOrigin.x + petWidth / 2
-                    val feet = at.y + windowOrigin.y + petHeight
-                    val perch = perchUnder(at)
-                    if (animate && rail != null && center in rail.left..rail.right && abs(feet - rail.top) <= petHeight * .7f) {
-                        val ratio = ((center - rail.left) / rail.width).let { if (rtl) 1f - it else it }
-                        placement.parked = null
-                        motion.dropAt(ratio * tabs.size - .5f)
-                    } else {
-                        val along = perch?.second?.let { ((center - it.left) / it.width).coerceIn(.08f, .92f) } ?: .5f
-                        placement.lastSeen = null
-                        placement.parked = MimiPark(perch?.first, along, Offset(at.x / xMax, at.y / yMax))
-                        motion.drop()
-                        if (perch != null) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    val fell = animate && landing.y - at.y >= 6f
+                    fun settle() {
+                        val rail = landing.rail
+                        if (animate && rail != null) {
+                            val ratio = ((center - rail.left) / rail.width).let { if (rtl) 1f - it else it }
+                            placement.parked = null
+                            motion.dropAt(ratio * tabs.size - .5f, fell)
+                        } else {
+                            val perch = landing.perch
+                            val along = perch?.second?.let { ((center - it.left) / it.width).coerceIn(.08f, .92f) } ?: .5f
+                            placement.lastSeen = null
+                            placement.parked = MimiPark(perch?.first, along, Offset(at.x / xMax, landing.y / yMax))
+                            motion.drop(fell)
+                            if (perch != null) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        }
+                        held = null
+                        hover = null
                     }
-                    held = null
-                    hover = null
+                    // Let go high above a ledge and she drops under gravity, then lands on it. With motion off she just appears.
+                    if (!fell) settle()
+                    else scope.launch {
+                        falling = true
+                        try {
+                            var y = at.y
+                            var speed = 0f
+                            var last = withFrameNanos { it }
+                            while (y < landing.y) {
+                                val now = withFrameNanos { it }
+                                val step = ((now - last) / 1e9f).coerceAtMost(.032f)
+                                last = now
+                                speed = (speed + gravity * step).coerceAtMost(terminal)
+                                y = minOf(landing.y, y + speed * step)
+                                held = Offset(at.x, y)
+                            }
+                            settle()
+                        } finally { falling = false }
+                    }
                 }
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
@@ -191,7 +233,7 @@ internal fun MimiStage(
                         held = held?.let { at ->
                             Offset((at.x + delta.x).coerceIn(0f, xMax), (at.y + delta.y).coerceIn(0f, yMax))
                         }
-                        val over = held?.let(::perchUnder)?.first
+                        val over = held?.let(::landingFor)?.perch?.first
                         if (over != hover) {
                             hover = over
                             if (over != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
@@ -210,7 +252,7 @@ internal fun MimiStage(
                 val at = position() ?: Offset.Zero
                 val lift = if (held != null) 0 else motion.frame.lift.dp.roundToPx()
                 IntOffset(at.x.roundToInt(), at.y.roundToInt() - lift)
-            }.size(56.dp, 52.dp).zIndex(1f).then(drag).then(focusRing).onFocusChanged { focused = it.isFocused }
+            }.size(56.dp, 52.dp).zIndex(1f).then(if (falling) Modifier else drag).then(focusRing).onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = "Mimi" }
                 .combinedClickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Pet Mimi",
                     onClick = {

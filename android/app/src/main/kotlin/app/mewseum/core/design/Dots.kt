@@ -17,6 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import kotlin.math.sin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -40,6 +46,61 @@ internal fun Modifier.dotGrid(
             x += step
         }
         y += step
+    }
+}
+
+/**
+ * A quiet wallpaper of tiny paw prints on a staggered grid, tilted the way a cat would walk across the page.
+ * It sits at a whisper of opacity so photos and text always win.
+ */
+@Composable
+internal fun Modifier.pawPattern(
+    color: Color = MaterialTheme.colorScheme.primary.copy(alpha = .08f),
+    spacing: Dp = 60.dp,
+    paw: Dp = 16.dp,
+): Modifier = drawBehind {
+    val step = spacing.toPx()
+    val width = paw.toPx()
+    var row = 0
+    var y = step * .5f
+    while (y < size.height + step) {
+        var x = if (row % 2 == 0) step * .5f else step
+        var column = 0
+        while (x < size.width + step) {
+            // Paw prints and little blossoms take turns, so the lattice never reads as a grid of identical stamps.
+            if ((row + column) % 2 == 0) drawPaw(color, Offset(x, y), width, if (row % 4 < 2) -16f else 14f)
+            else drawBlossom(color, Offset(x, y), width * .8f, row * 17f)
+            x += step
+            column++
+        }
+        y += step * .62f
+        row++
+    }
+}
+
+private fun DrawScope.drawPaw(color: Color, centre: Offset, width: Float, turn: Float) {
+    rotate(turn, centre) {
+        val paw = Path().apply {
+            // The pad is a soft rounded triangle, wider at the heel.
+            addOval(Rect(Offset(centre.x - width * .32f, centre.y - width * .02f), Size(width * .64f, width * .5f)))
+            listOf(-.37f to -.18f, -.13f to -.4f, .13f to -.4f, .37f to -.18f).forEach { (dx, dy) ->
+                addOval(Rect(Offset(centre.x + dx * width - width * .085f, centre.y + dy * width - width * .12f), Size(width * .17f, width * .25f)))
+            }
+        }
+        drawPath(paw, color)
+    }
+}
+
+private fun DrawScope.drawBlossom(color: Color, centre: Offset, width: Float, turn: Float) {
+    rotate(turn, centre) {
+        val flower = Path().apply {
+            for (petal in 0 until 5) {
+                val angle = petal * 2 * PI / 5
+                val middle = Offset(centre.x + (cos(angle) * width * .2f).toFloat(), centre.y + (sin(angle) * width * .2f).toFloat())
+                addOval(Rect(middle, width * .16f))
+            }
+        }
+        drawPath(flower, color)
     }
 }
 

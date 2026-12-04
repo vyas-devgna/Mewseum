@@ -3,11 +3,15 @@
     android:background="@drawable/widget_panel" android:clipToOutline="true">
     <ImageView android:id="@+id/favorite_widget_photo"
         android:layout_width="match_parent" android:layout_height="match_parent"
-        android:scaleType="centerCrop" android:src="@drawable/mimi_sunbeam"/>
-    <TextView android:id="@+id/favorite_widget_title"
+        android:scaleType="centerCrop" android:visibility="gone"/>
+    <ImageView android:id="@+id/favorite_widget_empty"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:padding="18dp" android:scaleType="fitCenter"
+        android:src="@drawable/mimi_widget_sit" android:contentDescription="@string/widget_favorite_name"/>
+    <ImageView android:id="@+id/favorite_widget_title"
         android:layout_gravity="bottom|start" android:layout_width="36dp" android:layout_height="36dp"
-        android:layout_margin="10dp" android:background="@drawable/widget_chip" android:gravity="center"
-        android:text="@string/widget_favorite_caption" android:textColor="#FFFFFF" android:textSize="16sp"/>
+        android:layout_margin="10dp" android:background="@drawable/widget_chip" android:padding="9dp"
+        android:src="@drawable/ic_widget_heart" android:contentDescription="@string/widget_favorite_name"/>
     <ImageButton android:id="@+id/favorite_widget_shuffle"
         android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="top|end"
         android:layout_margin="6dp" android:background="@drawable/widget_chip" android:padding="13dp"

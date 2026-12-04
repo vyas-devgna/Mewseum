@@ -6,12 +6,10 @@
         android:layout_marginBottom="10dp"
         android:scaleType="fitCenter" android:contentDescription="@string/widget_pet"
         android:src="@drawable/mimi_widget_sit"/>
-    <TextView android:id="@+id/mimi_widget_open" android:layout_width="40dp" android:layout_height="40dp"
-        android:layout_gravity="bottom|start" android:background="@drawable/widget_orb"
-        android:gravity="center" android:text="@string/widget_open_icon" android:textColor="#FFFFFF" android:textSize="16sp"
-        android:contentDescription="@string/widget_open_app"/>
-    <TextView android:id="@+id/mimi_widget_feed" android:layout_width="40dp" android:layout_height="40dp"
-        android:layout_gravity="bottom|end" android:background="@drawable/widget_orb"
-        android:gravity="center" android:text="@string/widget_treat_icon" android:textSize="18sp"
-        android:contentDescription="@string/widget_feed"/>
+    <ImageView android:id="@+id/mimi_widget_open" android:layout_width="40dp" android:layout_height="40dp"
+        android:layout_gravity="bottom|start" android:background="@drawable/widget_orb" android:padding="10dp"
+        android:src="@drawable/ic_widget_open" android:contentDescription="@string/widget_open_app"/>
+    <ImageView android:id="@+id/mimi_widget_feed" android:layout_width="40dp" android:layout_height="40dp"
+        android:layout_gravity="bottom|end" android:background="@drawable/widget_orb" android:padding="9dp"
+        android:src="@drawable/ic_widget_treat" android:contentDescription="@string/widget_feed"/>
 </FrameLayout>

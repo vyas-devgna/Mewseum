@@ -1,5 +1,6 @@
 package app.mewseum
 
+import app.mewseum.core.design.Whim
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
@@ -8,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.graphicsLayer
@@ -169,7 +171,7 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
                     .statusBarsPadding().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ViewerButton(Icons.AutoMirrored.Filled.ArrowBack, "Back to library", action = back)
+                ViewerButton(Whim.Back, "Back to library", action = back)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val timestamp = (memory.capturedAt ?: memory.importedAt).take(10)
                     val day = runCatching { java.time.LocalDate.parse(timestamp).format(
@@ -182,7 +184,7 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
                     if (time != null) Text(time, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 }
                 Box {
-                    ViewerButton(Icons.Default.MoreVert, "More photo actions") { more = true }
+                    ViewerButton(Whim.More, "More photo actions") { more = true }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         if (memory.isSticker) {
                             DropdownMenuItem(text = { Text("Save transparent PNG") }, onClick = { more = false; onSaveSticker() })
@@ -223,15 +225,15 @@ internal fun MemoryDetail(modifier: Modifier, memory: Memory, cats: List<Cat>, s
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally)) {
-                    ViewerButton(Icons.Default.Share, if (memory.isSticker) "Share sticker" else "Share", action = onShare)
-                    ViewerButton(if (memory.favorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                    ViewerButton(Whim.Share, if (memory.isSticker) "Share sticker" else "Share", action = onShare)
+                    ViewerButton(if (memory.favorite) Whim.HeartFilled else Whim.Heart,
                         if (memory.favorite) "Remove favorite" else "Favorite",
                         tint = if (memory.favorite) colors.error else colors.onSurface) {
                         toggleFavorite()
                     }
-                    ViewerButton(Icons.Default.Info, "Photo information") { info = true }
-                    ViewerButton(Icons.Default.Edit, "Edit") { if (memory.isVideo) edit = true else studio = true }
-                    ViewerButton(Icons.Default.Delete, "Delete") { delete = true }
+                    ViewerButton(Whim.Info, "Photo information") { info = true }
+                    ViewerButton(Whim.Edit, "Edit") { if (memory.isVideo) edit = true else studio = true }
+                    ViewerButton(Whim.Trash, "Delete") { delete = true }
                 }
             }
         }
@@ -321,11 +323,11 @@ private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
                     IconButton(onClick = {
                         change { latest -> latest.copy(tags = cleanTags(latest.tags + tag),
                             suggestedTags = latest.suggestedTags - tag, rejectedTags = latest.rejectedTags - tag) }
-                    }) { Icon(Icons.Default.Check, "Accept $tag") }
+                    }) { Icon(Whim.Check, "Accept $tag") }
                     IconButton(onClick = {
                         change { latest -> latest.copy(suggestedTags = latest.suggestedTags - tag,
                             rejectedTags = cleanTags(latest.rejectedTags + tag)) }
-                    }) { Icon(Icons.Default.Close, "Dismiss $tag") }
+                    }) { Icon(Whim.Close, "Dismiss $tag") }
                 }
             }
             item { TextButton(remove) { Text("Move to Recently deleted", color = MaterialTheme.colorScheme.error) } }
@@ -468,7 +470,9 @@ private fun MemoryEditor(memory: Memory, cats: List<Cat>, dismiss: () -> Unit,
 }
 
 @Composable
-internal fun CatEditor(cat: Cat, memories: List<Memory>, dismiss: () -> Unit, save: (Cat) -> Unit, delete: (() -> Unit)?) {
+internal fun CatEditor(cat: Cat, memories: List<Memory>, candidates: List<Memory>, store: LibraryStore,
+    dismiss: () -> Unit, save: (Cat, String?) -> Unit, delete: (() -> Unit)?) {
+    var reference by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf(cat.name) }
     var nickname by rememberSaveable { mutableStateOf(cat.nickname.orEmpty()) }
     var aliases by rememberSaveable { mutableStateOf(cat.aliases.joinToString(", ")) }
@@ -478,9 +482,32 @@ internal fun CatEditor(cat: Cat, memories: List<Memory>, dismiss: () -> Unit, sa
     Form(if (delete == null) "New cat" else "Edit cat", dismiss, name.isNotBlank(), save = {
         save(cat.copy(name = name.trim(), nickname = nickname.trim().ifBlank { null },
             aliases = aliases.split(',').map { it.trim().take(100) }.filter(String::isNotBlank).distinct().take(15),
-            note = note.trim(), coverPhotoId = cover))
+            note = note.trim(), coverPhotoId = cover), reference)
     }) {
         EditorField("Name", name, { name = it.take(100) })
+        if (candidates.isNotEmpty()) {
+            Text(if (delete == null) "Which cat is this?" else "Find more photos of this cat",
+                style = MaterialTheme.typography.labelLarge)
+            Text("Pick a photo. Every matching photo joins the profile and gets an album.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(candidates, key = { it.id }) { memory ->
+                    val picked = reference == memory.id
+                    Box(Modifier.size(76.dp).clip(MaterialTheme.shapes.medium)
+                        .border(if (picked) 3.dp else 1.dp,
+                            if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            MaterialTheme.shapes.medium)
+                        .clickable(onClickLabel = "Choose this cat") {
+                            reference = if (picked) null else memory.id
+                        }) {
+                        MemoryImage(store, memory, Modifier.matchParentSize())
+                        if (picked) Icon(Whim.Check, null, tint = Color.White,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp))
+                    }
+                }
+            }
+        }
         EditorField("Nickname", nickname, { nickname = it.take(100) })
         EditorField("Search aliases, separated by commas", aliases, { aliases = it.take(1600) })
         EditorField("Notes", note, { note = it.take(2000) }, singleLine = false)
@@ -555,7 +582,7 @@ internal fun Settings(modifier: Modifier, model: MewseumModel, quiet: Boolean, e
     LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item {
-            IconButton(onClick = dismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            IconButton(onClick = dismiss) { Icon(Whim.Back, "Back") }
             ScreenHeading("Settings")
         }
         item {

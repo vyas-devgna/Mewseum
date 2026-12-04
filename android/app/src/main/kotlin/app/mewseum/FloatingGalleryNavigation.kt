@@ -1,5 +1,6 @@
 package app.mewseum
 
+import app.mewseum.core.design.Whim
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -135,7 +136,7 @@ internal fun FloatingGalleryNavigation(
                                     scaleX = pop * (if (land) 1.08f else 1f)
                                     scaleY = pop * (if (land) .9f else 1f)
                                 }
-                                if (asset == null) Icon(Icons.Default.Star, tab.label, icon, tint = tint)
+                                if (asset == null) Icon(Whim.Sparkle, tab.label, icon, tint = tint)
                                 else Icon(painterResource(asset), tab.label, icon, tint = tint)
                             }
                         }
@@ -150,7 +151,7 @@ internal fun FloatingGalleryNavigation(
                 contentColor = if (searching) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
                 Box(Modifier.size(56.dp).selectable(searching, role = Role.Tab, onClick = { select(GalleryTab.Search) }),
                     contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Search, GalleryTab.Search.label, Modifier.size(24.dp))
+                    Icon(Whim.Search, GalleryTab.Search.label, Modifier.size(24.dp))
                 }
             }
         }

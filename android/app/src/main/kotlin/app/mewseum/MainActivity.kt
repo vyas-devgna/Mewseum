@@ -120,6 +120,10 @@ class MewseumModel(application: Application) : AndroidViewModel(application) {
     val widgetMemory = MutableStateFlow<String?>(null)
     val ai = Intelligence(application)
     internal val petGroups = store.observePetGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Photos where a cat has been spotted, so a new profile can be started from one of them. */
+    internal val petPhotoIds = store.dao.observePetSightings()
+        .map { rows -> rows.mapTo(HashSet()) { it.memoryId } as Set<String> }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     val trash = store.dao.observeTrash().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private var active: Job? = null
 

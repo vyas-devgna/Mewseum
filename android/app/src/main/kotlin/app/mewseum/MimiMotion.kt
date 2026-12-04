@@ -31,6 +31,9 @@ internal enum class MimiClip(vararg val poses: Pair<MimiPose, Long>) {
     Scroll(MimiPose.Run1 to 70L, MimiPose.Run2 to 70L, MimiPose.Run3 to 70L,
         MimiPose.Run4 to 70L, MimiPose.Run1 to 70L, MimiPose.Run2 to 70L, MimiPose.Skid to 140L),
     ImportHop(MimiPose.Jump to 120L, MimiPose.Land to 120L, MimiPose.Parcel to 420L),
+    // Crouch, spring (the paws meet the petal 390ms in), clap it, hold it, roll over and bat it, sniff it, let it go.
+    PetalCatch(MimiPose.PetalCrouch to 170L, MimiPose.PetalLeap to 220L, MimiPose.PetalClap to 260L,
+        MimiPose.PetalHold to 700L, MimiPose.PetalPlay to 1400L, MimiPose.PetalSniff to 800L, MimiPose.PetalLeave to 900L),
 }
 
 // Positions use tab slots so a layout direction or width change cannot move an input target.
@@ -52,6 +55,7 @@ internal class MimiMotion(initialTab: Int, private val lastSlot: Int) {
     private var dropHeight = 0f
     private var parcel = false
     private var watching = false
+    private var lookingUp = false
     private var lastMs: Long? = null
     private var idleMs: Long? = null
     private var startedMs: Long? = null
@@ -72,6 +76,39 @@ internal class MimiMotion(initialTab: Int, private val lastSlot: Int) {
         watching = active
         interrupt()
     }
+
+    /** Where she stands, in tab slots. */
+    val slot: Float get() = position
+
+    val holding: Boolean get() = held
+
+    /** Standing still on the bar with nothing queued, so something small can catch her attention. */
+    val settled: Boolean get() = !held && clip == null && arrived && abs(target - position) <= .005f
+
+    /** Settled and not already dozing: a sleeping cat does not leap for a petal. */
+    val calm: Boolean get() = settled && !parcel && !watching && !lookingUp &&
+        (idleMs?.let { (lastMs ?: it) - it < 8_000 } ?: true)
+
+    fun face(start: Boolean) {
+        facesStart = start
+    }
+
+    fun lookUp(active: Boolean) {
+        if (active == lookingUp) return
+        lookingUp = active
+        interrupt()
+    }
+
+    /** Walk, not chase, to a slot. */
+    fun goTo(slot: Float) {
+        target = slot.coerceIn(0f, lastSlot.toFloat())
+        chase = false
+        arrived = abs(position - target) <= .005f
+        interrupt()
+    }
+
+    /** Wander back to her own tab after a detour. */
+    fun home() = goTo(tab.toFloat())
 
     fun carry(active: Boolean) {
         if (active == parcel) return
@@ -103,17 +140,18 @@ internal class MimiMotion(initialTab: Int, private val lastSlot: Int) {
         interrupt()
     }
 
-    fun dropAt(slot: Float) {
+    fun dropAt(slot: Float, fell: Boolean = false) {
         target = slot.coerceIn(0f, lastSlot.toFloat())
-        drop()
+        drop(fell)
     }
 
-    fun drop() {
+    // A fall has already reached the ledge, so it lands on impact instead of hopping down from where it was held.
+    fun drop(fell: Boolean = false) {
         if (!held) return
         held = false
         position = target
         arrived = true
-        dropHeight = lift
+        dropHeight = if (fell) 0f else lift
         play(MimiClip.Drop)
     }
 
@@ -196,6 +234,7 @@ internal class MimiMotion(initialTab: Int, private val lastSlot: Int) {
                         else 8f * sin(((age - 125) / 135f).coerceIn(0f, 1f) * Math.PI).toFloat()
                     MimiClip.Pounce -> if (age in 100..359) 18f * sin((age - 100) / 260.0 * Math.PI).toFloat() else 0f
                     MimiClip.ImportHop -> if (age < 120) 9f * sin(age / 120.0 * Math.PI).toFloat() else 0f
+                    MimiClip.PetalCatch -> if (age in 170..609) 16f * sin((age - 170) / 440.0 * Math.PI).toFloat() else 0f
                     else -> 0f
                 }
                 frame = MimiFrame(position, sample.first, facesStart, height)
@@ -205,8 +244,9 @@ internal class MimiMotion(initialTab: Int, private val lastSlot: Int) {
             startedMs = null
             idleMs = now
         }
-        if (parcel || watching) {
-            frame = MimiFrame(position, if (parcel) MimiPose.Parcel else MimiPose.LookRight, facesStart)
+        if (parcel || watching || lookingUp) {
+            val pose = if (parcel) MimiPose.Parcel else if (lookingUp) MimiPose.PetalLook else MimiPose.LookRight
+            frame = MimiFrame(position, pose, facesStart)
             return 60_000
         }
         val idle = now - (idleMs ?: now.also { idleMs = it })

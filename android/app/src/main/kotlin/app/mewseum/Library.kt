@@ -149,6 +149,8 @@ interface LibraryDao {
     fun observePetSightings(): Flow<List<PetSighting>>
     @Query("SELECT EXISTS(SELECT 1 FROM pet_sightings WHERE memoryId = :memoryId)")
     suspend fun hasPetSightings(memoryId: String): Boolean
+    @Query("SELECT * FROM pet_sightings WHERE memoryId NOT IN (SELECT memoryId FROM trash)")
+    suspend fun petSightings(): List<PetSighting>
     @Upsert suspend fun putPetSightings(sightings: List<PetSighting>)
     @Query("UPDATE pet_sightings SET reviewed = 1 WHERE memoryId = :id AND region = :region")
     suspend fun reviewPetSighting(id: String, region: Int)

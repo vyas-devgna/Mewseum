@@ -40,12 +40,12 @@ internal fun MuseumSearchField(query: String, change: (String) -> Unit, modifier
     val focus = LocalFocusManager.current
     OutlinedTextField(
         query, change, modifier.fillMaxWidth(), singleLine = true, shape = Capsule,
-        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+        leadingIcon = { Icon(Whim.Search, null) },
         label = { Text("Search photos", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         trailingIcon = if (query.isBlank()) null else ({
-            IconButton(onClick = { change("") }) { Icon(Icons.Default.Close, "Clear search") }
+            IconButton(onClick = { change("") }) { Icon(Whim.Close, "Clear search") }
         }),
     )
 }
@@ -66,7 +66,7 @@ internal fun GroupAction(label: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp),
+        Icon(Whim.Next, null, Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -100,6 +100,6 @@ internal fun ToggleRow(
 internal fun SelectionMark(modifier: Modifier = Modifier) {
     Surface(modifier.size(26.dp), shape = Capsule, color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary) {
-        Icon(Icons.Default.Check, "Selected", Modifier.padding(4.dp))
+        Icon(Whim.Check, "Selected", Modifier.padding(4.dp))
     }
 }
