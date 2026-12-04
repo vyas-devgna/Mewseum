@@ -249,7 +249,7 @@ private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
     change: ((Memory) -> Memory) -> Unit, edit: () -> Unit, album: () -> Unit,
     similar: (() -> Unit)?, remove: () -> Unit) {
     val context = LocalContext.current
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp,
             bottom = 20.dp + sheetBottomPadding()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item {
@@ -291,7 +291,7 @@ private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudioActions(memory: Memory, close: () -> Unit, edit: () -> Unit, selected: (StudioTool) -> Unit) {
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -309,13 +309,13 @@ private fun StudioActions(memory: Memory, close: () -> Unit, edit: () -> Unit, s
 private fun ChooseSubject(photo: Memory, store: LibraryStore, tool: StudioTool, close: () -> Unit,
     save: (PhotoPoint) -> Unit) {
     var point by remember { mutableStateOf<PhotoPoint?>(null) }
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tool.label, style = MaterialTheme.typography.headlineMedium)
             Text("Tap the part you want to keep.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BoxWithConstraints(Modifier.fillMaxWidth().height(254.dp).clip(MaterialTheme.shapes.medium)
+            BoxWithConstraints(Modifier.fillMaxWidth().height(218.dp).clip(MaterialTheme.shapes.medium)
                 .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 val ratio = photo.width.toFloat() / photo.height.coerceAtLeast(1)
                 val width = minOf(maxWidth, maxHeight * ratio)
@@ -345,7 +345,7 @@ private fun QuickEdit(memory: Memory, store: LibraryStore, close: () -> Unit,
     var turns by rememberSaveable { mutableIntStateOf(0) }
     var square by rememberSaveable { mutableStateOf(false) }
     var light by rememberSaveable { mutableFloatStateOf(0f) }
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -505,7 +505,7 @@ internal fun PickAlbum(albums: List<Album>, dismiss: () -> Unit, select: (Album)
 internal fun Settings(model: MewseumModel, quiet: Boolean, enabled: Boolean, export: () -> Unit,
     restore: () -> Unit, dismiss: () -> Unit) {
     val indexing by model.ai.indexing.collectAsStateWithLifecycle(initialValue = emptyList())
-    ModalBottomSheet(onDismissRequest = dismiss) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -534,7 +534,7 @@ internal fun ReviewPets(group: PetGroup, library: LibrarySnapshot, store: Librar
     var name by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(ArrayList(group.memoryIds)) }
     val photos = library.photos.filter { it.id in group.memoryIds }
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(contentPadding = PaddingValues(start = 19.dp, top = 19.dp, end = 19.dp,
             bottom = 19.dp + sheetBottomPadding()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -568,7 +568,7 @@ internal fun ReviewPets(group: PetGroup, library: LibrarySnapshot, store: Librar
 internal fun TrashSheet(photos: List<Memory>, store: LibraryStore, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Memory?>(null) }
-    ModalBottomSheet(onDismissRequest = close) {
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(contentPadding = PaddingValues(start = 19.dp, top = 19.dp, end = 19.dp,
             bottom = 19.dp + sheetBottomPadding()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Text("Recently deleted", style = MaterialTheme.typography.headlineMedium) }
