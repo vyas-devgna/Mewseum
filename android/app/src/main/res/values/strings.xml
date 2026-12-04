@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Mewseum</string>
+    <string name="shortcut_add">Add memories</string>
+    <string name="shortcut_favorites">Favorites</string>
+    <string name="widget_open">Open Mewseum</string>
+    <string name="widget_name">Mimi companion</string>
+    <color name="launcher_oat">#FFE0C4</color>
+    <style name="Theme.Mewseum" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF7ED</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

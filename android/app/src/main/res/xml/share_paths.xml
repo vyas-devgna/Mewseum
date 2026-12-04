@@ -1,0 +1,4 @@
+<paths>
+    <files-path name="original" path="originals/"/>
+    <cache-path name="capture" path="capture/"/>
+</paths>
