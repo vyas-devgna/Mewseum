@@ -240,6 +240,9 @@ private fun ZoomablePhoto(store: LibraryStore, photo: Memory, modifier: Modifier
     }
 }
 
+@Composable
+private fun sheetBottomPadding() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(16.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
@@ -247,7 +250,8 @@ private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
     similar: (() -> Unit)?, remove: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = close) {
-        LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp,
+            bottom = 20.dp + sheetBottomPadding()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item {
                 Text(memory.caption.ifBlank { "About this memory" }, style = MaterialTheme.typography.headlineMedium)
                 Text(memory.fileName, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -288,7 +292,9 @@ private fun PhotoInformation(memory: Memory, cats: List<Cat>, close: () -> Unit,
 @Composable
 private fun StudioActions(memory: Memory, close: () -> Unit, edit: () -> Unit, selected: (StudioTool) -> Unit) {
     ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Photo studio", style = MaterialTheme.typography.headlineMedium)
             OutlinedButton(edit, Modifier.fillMaxWidth()) { Text("Crop, rotate, or brighten") }
             StudioTool.entries.filter { it != StudioTool.Enhance || maxOf(memory.width, memory.height) <= 1024 }
@@ -304,7 +310,9 @@ private fun ChooseSubject(photo: Memory, store: LibraryStore, tool: StudioTool, 
     save: (PhotoPoint) -> Unit) {
     var point by remember { mutableStateOf<PhotoPoint?>(null) }
     ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tool.label, style = MaterialTheme.typography.headlineMedium)
             Text("Tap the part you want to keep.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             BoxWithConstraints(Modifier.fillMaxWidth().height(254.dp).clip(MaterialTheme.shapes.medium)
@@ -338,7 +346,8 @@ private fun QuickEdit(memory: Memory, store: LibraryStore, close: () -> Unit,
     var square by rememberSaveable { mutableStateOf(false) }
     var light by rememberSaveable { mutableFloatStateOf(0f) }
     ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Edit photo", style = MaterialTheme.typography.headlineMedium)
             Box((if (square) Modifier.size(208.dp).align(Alignment.CenterHorizontally)
@@ -497,7 +506,8 @@ internal fun Settings(model: MewseumModel, quiet: Boolean, enabled: Boolean, exp
     restore: () -> Unit, dismiss: () -> Unit) {
     val indexing by model.ai.indexing.collectAsStateWithLifecycle(initialValue = emptyList())
     ModalBottomSheet(onDismissRequest = dismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + sheetBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
             ToggleRow("Help organize my photos", enabled, model::setAi)
@@ -525,7 +535,8 @@ internal fun ReviewPets(group: PetGroup, library: LibrarySnapshot, store: Librar
     var selected by rememberSaveable { mutableStateOf(ArrayList(group.memoryIds)) }
     val photos = library.photos.filter { it.id in group.memoryIds }
     ModalBottomSheet(onDismissRequest = close) {
-        LazyColumn(contentPadding = PaddingValues(19.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 19.dp, top = 19.dp, end = 19.dp,
+            bottom = 19.dp + sheetBottomPadding()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(existing?.let { "Could this be ${it.name}?" } ?: "A familiar face",
                     style = MaterialTheme.typography.headlineMedium)
@@ -558,7 +569,8 @@ internal fun TrashSheet(photos: List<Memory>, store: LibraryStore, close: () -> 
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Memory?>(null) }
     ModalBottomSheet(onDismissRequest = close) {
-        LazyColumn(contentPadding = PaddingValues(19.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 19.dp, top = 19.dp, end = 19.dp,
+            bottom = 19.dp + sheetBottomPadding()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Text("Recently deleted", style = MaterialTheme.typography.headlineMedium) }
             if (photos.isEmpty()) item { Text("Nothing to recover.") }
             items(photos, key = Memory::id) { memory ->
